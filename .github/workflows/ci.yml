@@ -31,6 +31,19 @@ jobs:
             dist/ci/*.zip
             dist/ci/SHA256SUMS.txt
 
+  macos-browser:
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test browser admission and local forms in a disposable profile
+        run: |
+          export TMPDIR="$(cd "$TMPDIR" && pwd -P)"
+          node test/mac-browser.mjs
+          node test/mac-web-flow.mjs
+
   macos:
     runs-on: macos-latest
     steps:
@@ -38,13 +51,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Test a disposable browser before compiling Swift
-        run: |
-          export TMPDIR="$(cd "$TMPDIR" && pwd -P)"
-          node -p "({free:require('node:os').freemem(),total:require('node:os').totalmem()})"
-          /usr/bin/vm_stat
-          /usr/sbin/sysctl kern.memorystatus_vm_pressure_level
-          node test/mac-browser.mjs
       - name: Build macOS helpers
         run: |
           bash backends/macos/build-tools.sh
