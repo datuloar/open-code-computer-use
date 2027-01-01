@@ -276,6 +276,8 @@ test('OpenCode guidance fits a bounded context and names only exposed tools', ()
     for (const hint of ['query', 'offset', 'resource', 'additional', 'computer_indicator', 'Physical ESC', 'compact', 'fill', 'min_slots'])
       assert(guidance.includes(hint), 'missing ' + hint);
   }
+  for (const hint of ['Use file and shell tools for code', 'do not stop/restart after every click'])
+    assert(instructions.includes(hint), 'missing ' + hint);
   assert.ok(Buffer.byteLength(skill) <= 8500, 'on-demand guidance must remain focused');
   const exposed = new Set(TOOLS.map((tool) => `computer_${tool.name}`));
   for (const source of [instructions, skill]) {
