@@ -46,6 +46,16 @@ guard let screen = NSScreen.screens.first else {exit(1)}
 let area = screen.visibleFrame
 let team = pid == 0
 let backgroundMode = pid != 1
+func pauseText(_ locale: Locale) -> (question:String, resume:String, stop:String, paused:String, hint:String) {
+    if locale.languageCode == "ru" {
+        return ("Управление приостановлено. Остановить все сеансы OpenCode?", "Продолжить", "Остановить", "Пауза", "Пауза")
+    }
+    if locale.languageCode == "pt" && locale.regionCode == "BR" {
+        return ("Controle pausado. Parar todas as sessões do OpenCode?", "Continuar", "Parar", "Em pausa", "Pausar")
+    }
+    return ("Control paused. Stop all OpenCode sessions?", "Continue", "Stop", "Paused", "Pause")
+}
+let pauseLabels = pauseText(Locale(identifier: Locale.preferredLanguages.first ?? "en"))
 let panel = NSPanel(contentRect:NSRect(x:area.maxX-344,y:area.maxY-68,width:328,height:48),
     styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
 panel.ignoresMouseEvents = backgroundMode
@@ -75,7 +85,7 @@ let actions = Actions()
 let header = label(12,37,206,12)
 header.isHidden = true
 let hint = label(237,team ? 37 : 14,96,12)
-hint.stringValue = "Esc · Pause"
+hint.stringValue = "Esc · " + pauseLabels.hint
 hint.isHidden = !backgroundMode || team
 if !backgroundMode {
     let button = NSButton(title:"Esc · Stop",target:actions,action:#selector(Actions.stop))
@@ -169,12 +179,11 @@ let decision = Decision()
     p.hidesOnDeactivate = false
     p.isReleasedWhenClosed = false
     p.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary]
-    let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
-    let text = NSTextField(wrappingLabelWithString:ru ? "Управление приостановлено. Остановить все сессии OpenCode?" : "Control paused. Stop all OpenCode sessions?")
+    let text = NSTextField(wrappingLabelWithString:pauseLabels.question)
     text.frame = NSRect(x:22,y:66,width:340,height:49)
     text.font = .systemFont(ofSize:15,weight:.medium)
-    let resume = NSButton(title:ru ? "Продолжить" : "Continue",target:decision,action:#selector(Decision.resumeControl))
-    let stop = NSButton(title:ru ? "Остановить" : "Stop",target:actions,action:#selector(Actions.stop))
+    let resume = NSButton(title:pauseLabels.resume,target:decision,action:#selector(Decision.resumeControl))
+    let stop = NSButton(title:pauseLabels.stop,target:actions,action:#selector(Actions.stop))
     resume.frame = NSRect(x:78,y:16,width:136,height:34)
     stop.frame = NSRect(x:218,y:16,width:146,height:34)
     for child in [text,resume,stop] {p.contentView?.addSubview(child)}
@@ -232,7 +241,7 @@ Timer.scheduledTimer(withTimeInterval:backgroundMode ? 0.008 : 0.02,repeats:true
             print("PAUSED")
             fflush(stdout)
         }
-        status.stringValue = team ? "Paused" : "OpenCode  ·  Paused"
+        status.stringValue = team ? pauseLabels.paused : "OpenCode  ·  " + pauseLabels.paused
         status.textColor = .systemOrange
         last = now
         if !announced {visible = nil}

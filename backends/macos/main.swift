@@ -171,20 +171,37 @@ func call(_ name:String,_ args:Object) throws -> Object {
     result["frontmostAfter"] = after
     return result
 }
+func accessText(_ locale: Locale, trusted: Bool) -> (title:String, detail:String, action:String, reveal:String, later:String) {
+    if locale.languageCode == "ru" {
+        return (trusted ? "Универсальный доступ включён" : "Разрешите управление окнами",
+                trusted ? "Mac Window Control готов к работе с OpenCode. Это окно можно закрыть."
+                        : "В разделе «Универсальный доступ» включите Mac Window Control. Если его нет в списке, нажмите «Показать в Finder», затем добавьте приложение кнопкой «+». OpenCode сможет читать окна и управлять их элементами.",
+                trusted ? "Готово" : "Открыть настройки", "Показать в Finder", "Позже")
+    }
+    if locale.languageCode == "pt" && locale.regionCode == "BR" {
+        return (trusted ? "Acessibilidade ativada" : "Permita o controle das janelas",
+                trusted ? "O Mac Window Control está pronto para uso com o OpenCode. Você pode fechar esta janela."
+                        : "Em Acessibilidade, ative o Mac Window Control. Se o app não estiver na lista, clique em Mostrar no Finder e use o botão + para adicioná-lo. O OpenCode poderá ler as janelas e interagir com os controles.",
+                trusted ? "Concluído" : "Abrir Ajustes", "Mostrar no Finder", "Mais tarde")
+    }
+    return (trusted ? "Accessibility access granted" : "Allow window control",
+            trusted ? "Mac Window Control is ready for OpenCode. You can close this window."
+                    : "In Accessibility, enable Mac Window Control. If it is missing, choose Show in Finder and add the app with the + button. This lets OpenCode read windows and operate their controls.",
+            trusted ? "Done" : "Open Settings", "Show in Finder", "Later")
+}
 if CommandLine.arguments.contains("--trusted") {exit(AXIsProcessTrusted() ? 0 : 1)}
 if !CommandLine.arguments.contains("--mcp") {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     app.activate(ignoringOtherApps:true)
     let trusted = AXIsProcessTrusted()
+    let labels = accessText(Locale(identifier: Locale.preferredLanguages.first ?? "en"), trusted: trusted)
     let dialog = NSAlert()
-    dialog.messageText = trusted ? "Универсальный доступ включён" : "Разрешите управление окнами"
-    dialog.informativeText = trusted
-        ? "Mac Window Control готов к работе с OpenCode. Это окно можно закрыть."
-        : "В разделе «Универсальный доступ» включите Mac Window Control. Если приложения нет в списке, нажмите «+» и выберите Mac Window Control.app в папке /Applications. Это позволит OpenCode читать окна и управлять элементами приложений."
-    dialog.addButton(withTitle:trusted ? "Готово" : "Открыть настройки")
-    dialog.addButton(withTitle:"Показать в Finder")
-    if !trusted { dialog.addButton(withTitle:"Позже") }
+    dialog.messageText = labels.title
+    dialog.informativeText = labels.detail
+    dialog.addButton(withTitle:labels.action)
+    dialog.addButton(withTitle:labels.reveal)
+    if !trusted { dialog.addButton(withTitle:labels.later) }
     switch dialog.runModal() {
     case .alertFirstButtonReturn where !trusted:
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary)

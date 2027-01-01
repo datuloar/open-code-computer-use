@@ -13,7 +13,7 @@ func recognize(_ image: CGImage) throws -> JSON {
     request.recognitionLevel = .accurate
     request.usesLanguageCorrection = false
     let supported = try request.supportedRecognitionLanguages()
-    let languages = ["en-US", "ru-RU"].filter { supported.contains($0) }
+    let languages = ["en-US", "ru-RU", "pt-BR"].filter { supported.contains($0) }
     if !languages.isEmpty { request.recognitionLanguages = languages }
     try VNImageRequestHandler(cgImage: image).perform([request])
     let matches = request.results ?? []
