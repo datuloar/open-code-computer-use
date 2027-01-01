@@ -38,6 +38,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Test a disposable browser before compiling Swift
+        run: |
+          export TMPDIR="$(cd "$TMPDIR" && pwd -P)"
+          node -p "({free:require('node:os').freemem(),total:require('node:os').totalmem()})"
+          /usr/bin/vm_stat
+          /usr/sbin/sysctl kern.memorystatus_vm_pressure_level
+          node test/mac-browser.mjs
       - name: Build macOS helpers
         run: |
           bash backends/macos/build-tools.sh
@@ -52,7 +59,6 @@ jobs:
           node test/mac-setup.mjs
           node test/mac-labels.mjs
           node test/mac-hooks.mjs
-          node test/mac-browser.mjs
           backends/macos/foreground --test-text
       - name: Package macOS sources with executable launchers
         run: |
