@@ -97,9 +97,16 @@ test('Desktop updates keep the selected runtime and report duplicate registratio
   const saved = JSON.parse(readFileSync(file, 'utf8'));
   assert.equal(saved.plugins[0].options.node, 'custom-node');
   assert.equal(saved.plugins[0].options.announceSeconds, 7);
-  assert(diagnose({ configDir, configPath: file }).ok);
+  const report = diagnose({ configDir, configPath: file });
+  assert.equal(report.adapter, 'Desktop V2');
+  assert.equal(report.server, 'configured');
+  assert.equal(report.countdown, 7);
+  assert(report.plugin && report.runtimeSkill && report.setupSkill);
+  assert.equal(report.ok, process.platform === 'win32');
   writeFileSync(file, JSON.stringify({ plugins: [...saved.plugins, desktopUrl] }));
-  assert.equal(diagnose({ configDir, configPath: file }).ok, false);
+  const duplicate = diagnose({ configDir, configPath: file });
+  assert.equal(duplicate.server, 'invalid');
+  assert.equal(duplicate.ok, false);
   assert.throws(() => installOpenCode({ configDir, configPath: file }), /Duplicate/);
 });
 
