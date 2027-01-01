@@ -456,6 +456,16 @@ Set `OPENCODE_CU_ANNOUNCE_SECONDS` to change it or `OPENCODE_CU_MAX_BROWSERS` to
 the team to 1–6 profiles. Idle team sessions expire after 60 seconds. Start a new session
 after expiry. Physical Esc applies to the group. Never resume on the user's behalf.
 
+## Waiting for a browser control
+
+For an isolated browser, pass the current target to `background` with
+`{"action":"tree","target":"TARGET","query":"Save draft","wait_ms":3000}`.
+Replace `TARGET` with the value from the open result. In a team include the
+worker’s session token. The wait accepts 1–10,000 ms and requires one enabled
+control with the full label. Omit `offset` and `depth`. A timeout or duplicate
+label returns an error. Recheck the page before sending input.
+[Browser label matching](BACKGROUND.md#find-a-control-with-less-context)
+
 ## Sessions and stopping
 
 The native OpenCode integration supplies instructions and cleans up control when a

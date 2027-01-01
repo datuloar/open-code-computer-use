@@ -6,22 +6,37 @@ On Windows, install the plugin from a Git clone or release ZIP and keep that fol
 
 ## OpenCode Desktop V2 on Windows
 
-Use the CLI shipped with Desktop to check its version. The global `opencode`
-command can still point to V1. Keep V1 and V2 configurations in separate
-directories. The installer refuses mixed registrations and preserves unrelated
-settings and comments in a V2 JSONC file.
+Check the version of the CLI shipped with Desktop. The global `opencode`
+command can still point to V1. The [V2 plugin API](https://opencode.ai/docs/migrate-v1/)
+requires a separate adapter. Keep V1 and V2 configurations in separate directories.
+The installer refuses mixed registrations and preserves unrelated settings and
+comments in a V2 JSONC file.
 
-For a V2 profile, run `node src/install-opencode.js --desktop` in the permanent
-installation folder. The adapter registers the local `computer` server. Do not
-add a second server with the same name. The default is `BackgroundOnly`.
-Use `computer_status` to verify the live connection without reading any window.
-To disconnect, run `node src/install-opencode.js --desktop --uninstall`.
+Open PowerShell in your permanent installation folder. With the V2 profile selected,
+run these commands and restart Desktop.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install-opencode.ps1 -Desktop
+node src/doctor.js
+```
+
+For a custom profile, pass both [configuration paths](#configuration-changes) to
+the installer and the diagnostic. Expect `"adapter": "Desktop V2"` and `"ok": true`.
+Ask a new Desktop chat to call `computer_status` to verify the live connection
+without reading any windows. The adapter registers the local `computer` server.
+Keep that name free under `mcp.servers`. To remove the adapter, repeat the
+installation command with `-Uninstall`.
+
+New V2 installations default to `BackgroundOnly`. Each chat can start an isolated
+browser or bind an inactive window. A background window binding automatically uses
+the private window session for that chat. Check available capacity before starting
+another worker. Keep each target and its refs in the chat that created them.
 
 The adapter asks for permission before computer actions. An existing background
 session can stay open while Desktop asks for the next computer action. Use
 `computer_indicator` with `{"action":"stop"}` when done. Physical Esc stops
-all sessions. Test an isolated profile with `node test/opencode-desktop.mjs`
-followed by the full path to the Desktop CLI.
+all sessions. See [Windows checks](VALIDATION.md#windows-checks) to test one or two
+chats against local pages. The V1 commands below are for the classic plugin.
 
 ## Requirements
 
@@ -30,7 +45,7 @@ followed by the full path to the Desktop CLI.
 | Windows | Unlocked interactive desktop, primary monitor |
 | Windows PowerShell | Version 5.1, launched as `powershell`; PowerShell 7 does not replace the backend host |
 | Node.js | Version 18 or newer; Node 24.19.0 was used for the recorded tests |
-| OpenCode | Installed and available in your terminal; integration tested with 1.18.25 |
+| OpenCode | V1 CLI or Desktop V2 with its bundled CLI. Tested with 1.18.25 and 2.4.3 respectively. |
 | Model | Any configured provider that supports tool calls; image input is needed for direct screenshot interpretation |
 | Git | Needed only for cloning and updates through Git |
 
@@ -97,12 +112,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-opencode.ps1 -Mode
 ```
 
 The `computer` server exposes `computer_windows`, `computer_background` and stop-only
-`computer_indicator`. It rejects direct requests for hidden tools. The plugin also checks
+`computer_indicator`. Desktop V2 also exposes `computer_status`. The server rejects direct requests for hidden tools. The plugin also checks
 the mode before a call and loads the [background instructions](../opencode/BACKGROUND.md).
 See [background examples](BACKGROUND.md) for binding, editing and verification.
 
 Use `-Mode Both` for foreground and background tools. Installing without `-Mode` keeps the
-current setting and defaults to Both on a fresh install. This choice applies to the installed
+current setting. Fresh V1 installs default to Both. This choice applies to the installed
 MCP server. It does not sandbox OpenCode or change other tools.
 
 For [standalone MCP clients](MCP.md#configure-your-client), use the client's own configuration.
@@ -143,8 +158,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-opencode.ps1 -Anno
 ```
 
 The range is 0 to 30 whole seconds. Zero skips the timed wait; the indicator and input safeguards
-remain active. The installer stores this setting as a string in
-`mcp.computer.environment.OPENCODE_CU_ANNOUNCE_SECONDS` and preserves it on subsequent installations.
+remain active. V1 stores the setting in `mcp.computer.environment.OPENCODE_CU_ANNOUNCE_SECONDS`.
+V2 stores it in the adapter's `options.announceSeconds`. Both preserve it on subsequent installations.
 Use `-AnnounceSeconds 3` to restore the default. For CLI or other MCP hosts, set
 `OPENCODE_CU_ANNOUNCE_SECONDS`; an explicit `overlay --announce N` overrides it for that CLI session.
 Agents should leave this user setting alone while performing desktop tasks.
@@ -162,7 +177,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-opencode.ps1 -Conf
 Combine the two when both locations are custom. Configure OpenCode to load the same location.
 See the official [configuration guide](https://opencode.ai/docs/config/).
 
-The installer adds a local plugin URL, a `computer` MCP entry with an absolute Node path, and
+The V1 installer adds a local plugin URL, a `computer` MCP entry with an absolute Node path, and
 both skills. At startup the plugin adds desktop instructions and binds its own control identity.
 These instructions tell OpenCode when to use desktop tools, how to choose a small observation,
 when to load the detailed skill and how to verify the result. They load automatically in new
@@ -170,13 +185,15 @@ sessions. After setup, ask for your app task in ordinary language.
 Providers, keys, permissions, existing model selection and unrelated servers are preserved.
 An explicit `mcp.computer.enabled: false` and custom timeout are preserved too; restart does not
 silently re-enable desktop tools. Change that setting to true yourself when you want to enable them.
-JSONC comments remain in the backup; the updated file is normalized to JSON.
+V1 keeps JSONC comments in the backup and writes normalized JSON. Desktop V2
+edits the `plugins` array in place and keeps comments outside its own entry.
 
 Backups are stored under `<config directory>\backups\computer-use\<timestamp>`. Repeating an
 unchanged installation makes no new backup. Never upload this directory or your OpenCode config
 to GitHub: either may contain credentials.
 
-Installation does not select or purchase a model. If you explicitly want to change the default:
+The V2 adapter preserves the selected model. For V1, you can optionally change it
+by passing `-Model`.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install-opencode.ps1 -Model 'provider/model'

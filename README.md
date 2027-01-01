@@ -73,6 +73,10 @@ access for native apps. An isolated Chrome, Edge or Chromium profile can run wit
 that permission. Each browser gets a letter on the activity board. Hold Esc to pause,
 then choose Continue or Stop. [Permissions and session controls](docs/MAC.md#session-controls)
 
+The pause and Accessibility dialogs follow the Mac’s preferred language for
+English, Russian and Brazilian Portuguese. Local OCR includes Brazilian Portuguese
+when Apple Vision supports it.
+
 [Browser and shared tabs](docs/MAC_BROWSER.md) · [Parallel sessions](docs/MAC_TEAM.md) ·
 [Capture and OCR](docs/MAC_VISION.md) · [Menu app and removal](docs/MAC_INSTALL.md)
 
@@ -81,12 +85,18 @@ then choose Continue or Stop. [Permissions and session controls](docs/MAC.md#ses
 For **OpenCode**, use Windows PowerShell 5.1 and a model that supports tool calls.
 No npm install, driver, administrator account or .NET SDK is required for ordinary apps.
 
-**Choose how much control to give OpenCode.**
+**OpenCode Desktop V2** uses a [separate Windows adapter](docs/INSTALL.md#opencode-desktop-v2-on-windows).
+Use `-Desktop` with the installer in a V2 profile and restart Desktop. Ask for
+`computer_status` to check the connection without reading any windows. In the
+default `BackgroundOnly` mode, each chat gets its own browser or inactive window
+binding. Keep V1 and V2 settings in separate directories.
+
+**OpenCode V1** uses the installer options and CLI checks below.
 
 | Installer option | What the agent gets |
 |---|---|
 | `-Mode BackgroundOnly` | Three MCP tools. List windows, operate background targets and stop control. |
-| `-Mode Both` | Background tools plus foreground control, OCR, screenshots, pointing and keyboard input. Default for new installs. |
+| `-Mode Both` | Background tools plus foreground control, OCR, screenshots, pointing and keyboard input. Default for new V1 installs. |
 
 Extract the versioned ZIP from [Releases](https://github.com/datuloar/open-code-computer-use/releases/latest)
 into a permanent folder and open PowerShell there. For a Git checkout, start with these two lines.

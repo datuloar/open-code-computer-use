@@ -30,6 +30,8 @@ node test/background-desktop.mjs
 node test/background-desktop.mjs --windows --prepare-focus
 node test/background-desktop.mjs --touch --prepare-focus
 node test/background-desktop.mjs --windows --prepare-focus --routed
+node test/background-desktop.mjs --windows --prepare-focus --desktop
+node test/background-desktop.mjs --windows --shared --prepare-focus --desktop
 node test/browser-desktop.mjs edge
 node test/browser-desktop.mjs chrome
 node test/parallel-browser.mjs
@@ -50,6 +52,26 @@ authorized provider usage and a visible fixture window.
 
 Physical ESC, elevated input, secure desktop and additional monitors are separate checks.
 Source comparisons do not establish task win rates against other products.
+
+For **OpenCode Desktop V2**, pass the path to its bundled CLI. Adjust the example
+if you installed Desktop elsewhere. Run each test separately on Windows with Chrome.
+
+```powershell
+$desktopCli = Join-Path $env:LOCALAPPDATA 'Programs\@opencode-aidesktop\resources\opencode-cli.exe'
+node test/opencode-desktop.mjs $desktopCli
+node test/opencode-desktop.mjs $desktopCli --pair
+```
+
+Both runs use temporary settings, a loopback model and local pages. The first
+checks status, denial before navigation, denial during an edit, a single submission
+and cleanup on idle. The second keeps two Chrome profiles active at once. Each chat
+submits its own form once. The second reads its field after the first stops.
+The test checks that both profiles and session bindings are released.
+
+The `--windows --desktop` runs exercise the V2 router and MCP processes with
+dedicated Windows test windows. Add `--shared` for two controls in one window.
+These runs supply the chat metadata locally. Only `opencode-desktop.mjs` starts
+the actual Desktop server.
 
 If Windows denies foreground during setup, `node test/background-desktop.mjs --interactive`
 allows up to a minute to select each test window's title bar. Once the second window

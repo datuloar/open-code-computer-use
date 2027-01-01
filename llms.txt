@@ -18,6 +18,8 @@
 
 ## OpenCode on Windows
 
+- [Desktop V2](https://github.com/datuloar/open-code-computer-use/blob/main/docs/INSTALL.md#opencode-desktop-v2-on-windows) uses install-opencode.ps1 -Desktop in a V2 profile. Keep V1 settings separate. Check computer_status before input. Use a separate chat per background worker.
+
 - [Setup skill](https://github.com/datuloar/open-code-computer-use/blob/main/opencode/skills/opencode-computer-use-setup/SKILL.md) for installation, updates and troubleshooting. Run node src/doctor.js with --tabs for signed-in tab support. Verify live MCP connection and browser approval separately.
 
 - [Setup for agents](https://github.com/datuloar/open-code-computer-use/blob/main/docs/AGENT_SETUP.md): install from a permanent checkout or extracted ZIP, preserve providers and verify discovery.

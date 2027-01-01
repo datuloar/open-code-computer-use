@@ -3,9 +3,10 @@
 Use computer_background. Keep the user's focus, keyboard, mouse and clipboard untouched.
 Never bypass a refusal with another controller, shell or foreground input.
 
-- Fresh browser, no logins. Use edge or chrome with url. Include query for a known label
-  on open, navigate or tree. For more matches repeat tree with the same query and next
-  offset. Inspect one ref for its value. Stop closes this temporary profile.
+- Fresh browser. Open edge or chrome with url. Filter with query on open, navigate
+  or tree. Page with next offset. For one exact enabled label use tree with query
+  and wait_ms (1-10000), no offset or depth. Inspect before toggling again.
+  Stop closes the temporary profile. No logins.
 - Signed-in page. The user must share it and switch tabs. Use edge_tab or chrome_tab with
   only the shared HTTPS origin as url. Use refs only. No capture, keys, credentials or
   submission. For a same-origin hyperlink use follow with target and ref, including literal
@@ -19,9 +20,9 @@ Never bypass a refusal with another controller, shell or foreground input.
   Copy/paste use private field text. Never replay an interrupted batch.
   Stop if active or minimized. Shared tabs and ordinary binds stay exclusive.
 
-On one plugin server call capacity with jobs set to the number of unassigned independent
-web jobs. Start up to recommended new sessions. Wait at zero. The additional field is the
-ceiling. Reuse sessions for related pages. Check sessions for progress. For edits pass
+Call capacity with jobs set to the number of independent web jobs left.
+Start up to recommended sessions within additional. Wait at zero.
+Reuse sessions for related pages. Check sessions for progress. For edits pass
 the same lowercase resource key per destination on open. Serialize conflicts. Never change
 keys to evade a lock. Keep your own target and full refs. Send one call at a time per session.
 

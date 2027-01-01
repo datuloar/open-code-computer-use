@@ -19,7 +19,10 @@ A static check cannot establish a live connection or browser approval.
 
 - If `server` is `different`, locate the configured installation before updating. Keep
   a disabled server disabled unless the user asks to enable it.
-- For missing tools check `opencode mcp list` and `opencode debug skill`, filtering their
+- For Desktop V2, check the CLI bundled with Desktop. Use a separate V2 profile and
+  `-Desktop` on installation. The adapter registers `computer` itself. Verify the live
+  connection with `computer_status`. New V2 installs default to BackgroundOnly.
+- For V1 check `opencode mcp list` and `opencode debug skill`, filtering their
   output locally for `computer` and the two skill names. Check for project overrides
   and skill permissions. BackgroundOnly intentionally exposes three computer tools.
 - For an update verify a clean checkout and the requested release. Keep the existing
@@ -45,7 +48,7 @@ the shared page. If the route is ambiguous, stop. Never run page code as a worka
 ## Verify
 
 Repeat the diagnostic, restart OpenCode when needed and confirm the live server and both
-skills. Use a read-only `computer_windows` call when verifying tools. Report which checks
+skills. Use `computer_status` on V2 or read-only `computer_windows` on V1. Report which checks
 ran, mode, backup location and any remaining browser step. Leave input testing to a
 dedicated fixture. For removal use the original installers with `-Uninstall` only for
 the components the user asked to remove.
