@@ -21,7 +21,9 @@ const run = (action,args={}) => browser.run({action,...args});
 try {
   const capacity = await macCapacity(1, { jobs: 1, wait_ms: 10000 });
   assert.equal(capacity.recommended, 1);
+  console.time('First disposable Mac browser');
   const {text} = await run('open',{url,wait_ms:10000});
+  console.timeEnd('First disposable Mac browser');
   const field = text.match(/\[([^\]]+)\] \w+ "Example"/)[1];
   const button = text.match(/\[([^\]]+)\] Button "Save"/)[1];
   assert.equal(JSON.parse((await run('inspect',{ref:field})).text).value,'');

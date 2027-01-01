@@ -69,7 +69,7 @@ export class MacPipe extends ChromiumPipe {
     this.writer.on('error', () => this.fail());
     child.stdio[4].on('error', () => this.fail()).on('end', () => this.fail())
       .setEncoding('utf8').on('data', chunk => this.receive(chunk));
-    return this.send('Browser.getVersion', {}, undefined, 12000);
+    return this.send('Browser.getVersion', {}, undefined, 30000);
   }
 
   async dispose() {
