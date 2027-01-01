@@ -135,7 +135,7 @@ async function readPage(session,signal) {
 }
 
 // Match the Windows field limits and frame/ref rules before any input.
-export function browserTask({action,url,ref,value,query,offset,frame,x,y,toX,toY}, target) {
+export function browserTask({action,url,ref,value,query,offset,wait_ms,frame,x,y,toX,toY}, target) {
   const opening = action === 'open';
   if (action === 'open') action = 'navigate';
   if (action === 'click' && ref !== undefined) action = 'invoke';
@@ -143,6 +143,10 @@ export function browserTask({action,url,ref,value,query,offset,frame,x,y,toX,toY
         'select','invoke','expand','collapse','scroll','key'].includes(action))
     throw Error('Unknown browser action');
   const task = {action};
+  if (wait_ms !== undefined) {
+    if (!Number.isInteger(wait_ms)) throw Error('Invalid wait_ms');
+    task.wait_ms = wait_ms;
+  }
   for (const [key,arg] of Object.entries({url,ref,value,query,offset,frame,x,y,to_x:toX,to_y:toY})) {
     if (arg === undefined) continue;
     if (['x','y','to_x','to_y','offset'].includes(key)) {
@@ -194,7 +198,7 @@ export class MacBrowser {
     this.signal?.throwIfAborted();
   }
 
-  async run({action,url,ref,value,signal,query,offset,engine,frame,x,y,toX,toY}) {
+  async run({action,url,ref,value,signal,query,offset,wait_ms,engine,frame,x,y,toX,toY}) {
     if (this.busy) throw Error('Browser busy');
     this.busy = true;
     this.signal = signal;
@@ -207,7 +211,7 @@ export class MacBrowser {
         return await readPage(this.session,signal);
       }
       if (action !== 'open' && !this.started) throw Error('Open a browser first');
-      const task = browserTask({action,url,ref,value,query,offset,frame,x,y,toX,toY}, this.session?.target);
+      const task = browserTask({action,url,ref,value,query,offset,wait_ms,frame,x,y,toX,toY}, this.session?.target);
       if (action === 'open') await this.start(signal, engine);
       const result = await this.session.run(task,signal);
       this.check();

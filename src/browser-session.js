@@ -64,8 +64,8 @@ export class BrowserSession {
     await this.page('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   }
 
-  page(method, params) {
-    return this.pipe.send(method, params, this.sessionId);
+  page(method, params, timeout) {
+    return this.pipe.send(method, params, this.sessionId, timeout);
   }
 
   async navigate(input, signal) {
@@ -87,8 +87,8 @@ export class BrowserSession {
     throw new ToolError('navigation did not produce a ready web document');
   }
 
-  async frame() {
-    return (await this.page('Page.getFrameTree')).frameTree.frame;
+  async frame(timeout) {
+    return (await this.page('Page.getFrameTree', {}, timeout)).frameTree.frame;
   }
 
   async capture(frame, signal) {
@@ -101,14 +101,44 @@ export class BrowserSession {
   }
 
   async run(input, signal) {
+    if (input.wait_ms === undefined) return this.perform(input, signal);
+    if (input.action !== 'tree' || typeof input.query !== 'string' || !input.query.trim() || input.query.length > 100 ||
+        input.offset !== undefined || input.depth !== undefined || input.frame !== undefined ||
+        !Number.isInteger(input.wait_ms) || input.wait_ms < 1 || input.wait_ms > 10000)
+      throw new ToolError('a browser wait needs tree, query and wait_ms from 1 to 10000');
+    signal?.throwIfAborted();
+    const deadline = performance.now() + input.wait_ms;
+    const controller = new AbortController();
+    const cancel = () => controller.abort(signal.reason);
+    signal?.addEventListener('abort', cancel, { once: true });
+    const timeout = setTimeout(() => controller.abort(new ToolError('timed out waiting for one enabled label; read the tree again')), input.wait_ms);
+    const aborted = new Promise((_, reject) => {
+      controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true });
+    });
+    try {
+      return await Promise.race([this.perform(input, controller.signal, deadline), aborted]);
+    } finally {
+      clearTimeout(timeout);
+      signal?.removeEventListener('abort', cancel);
+    }
+  }
+
+  async perform(input, signal, deadline) {
     let task = input;
+    const waiting = deadline !== undefined;
+    const remaining = () => {
+      this.check(signal);
+      if (!waiting) return;
+      const ms = deadline - performance.now();
+      if (ms <= 0) throw new ToolError('timed out waiting for one enabled label; read the tree again');
+      return ms;
+    };
     if (input.action === this.name || input.action === 'navigate') {
       await this.navigate(input, signal);
       task = { action: 'tree', query: input.query };
     }
     if (task.action === 'tree' && this.gate) task = { ...task, pageSize: 32 };
-    this.check(signal);
-    const frame = await this.frame();
+    const frame = await this.frame(remaining());
     if (!/^https?:/.test(frame.url)) throw new ToolError('the browser left the web page');
     let preview;
     const show = this.gate && previewEnabled(task.action);
@@ -123,22 +153,36 @@ export class BrowserSession {
     } else if (show) {
       preview = (await this.capture(frame, signal)).data;
     }
-    const { executionContextId } = await this.page('Page.createIsolatedWorld', { frameId: frame.id, worldName: this.target });
+    const { executionContextId } = await this.page('Page.createIsolatedWorld', { frameId: frame.id, worldName: this.target }, remaining());
     await this.ready(signal);
-    const active = await this.frame();
+    const active = await this.frame(remaining());
     if (active.loaderId !== frame.loaderId || active.url !== frame.url) throw new ToolError('page changed; read the tree again');
     this.check(signal);
-    const { result, exceptionDetails } = await this.page('Runtime.callFunctionOn', {
+    const context = {
       executionContextId, functionDeclaration: webControls.toString(),
       arguments: [{ value: task }], userGesture: false, returnByValue: true,
-    });
-    this.check(signal);
-    if (exceptionDetails || !result?.value) throw new ToolError('page unavailable; verify before retrying');
-    if (result.value.error) throw new ToolError(result.value.error);
+    };
+    let view;
+    for (;;) {
+      const { result, exceptionDetails } = await this.page('Runtime.callFunctionOn', context, remaining());
+      this.check(signal);
+      if (exceptionDetails || !result?.value) throw new ToolError('page unavailable; verify before retrying');
+      view = result.value;
+      if (view.error) throw new ToolError(view.error);
+      if (!waiting) break;
+      const current = await this.frame(remaining());
+      if (current.loaderId !== frame.loaderId || current.url !== frame.url) throw new ToolError('page changed during wait; read the tree again');
+      const ms = remaining();
+      if (!view.pending) {
+        if (typeof view.text !== 'string' || !view.text) throw new ToolError('missing browser wait result');
+        break;
+      }
+      await delay(Math.min(ms, 125), undefined, { signal });
+    }
     const prefix = task.action === 'tree' ? 'TARGET ' + this.target + '\n' : '';
-    const content = [{ type: 'text', text: prefix + result.value.text }];
+    const content = [{ type: 'text', text: prefix + view.text }];
     if (preview) {
-      const shown = await (this.gate.preview ?? showPreview)(this.target, task, result.value.box, preview, signal).catch(() => false);
+      const shown = await (this.gate.preview ?? showPreview)(this.target, task, view.box, preview, signal).catch(() => false);
       this.check(signal);
       if (shown) return { content, _meta: { localPreview: true } };
     }

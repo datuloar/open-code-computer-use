@@ -7,14 +7,16 @@ export function webControls(input, share = null) {
       globalThis.openCodeWindow?.key !== share.key)) return { revoked: true };
   if (share && navigator.userActivation?.isActive) return fail('wait for the previous user gesture to expire');
   const state = globalThis.openCodeWindow ??= { byId: new Map(), nodes: new WeakMap() };
-  const clean = text => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
+  const clean = (text, limit = 100) => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, limit);
+  const exact = action === 'tree' && !share && input.wait_ms !== undefined;
   const hidden = el => !el.isConnected || el.closest('[hidden],[inert],[aria-hidden=true]') ||
-    getComputedStyle(el).visibility !== 'visible' || getComputedStyle(el).opacity === '0';
-  const disabled = el => el.matches(':disabled,[aria-disabled=true]') || !!el.closest('[inert]');
+    getComputedStyle(el).visibility !== 'visible' || getComputedStyle(el).opacity === '0' ||
+    (el.checkVisibility && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }));
+  const disabled = el => el.matches(':disabled') || !!el.closest('[inert],[aria-disabled=true]');
   const protectedField = el => el.matches('input[type=password],input[autocomplete~="current-password"],input[autocomplete~="new-password"]')
     || el.type === 'password' || getComputedStyle(el).webkitTextSecurity !== 'none' ||
-    (share && (el.matches('input[type=file],input[type=hidden]') ||
-      /(?:^|\s)(one-time-code|cc-\S+|current-password|new-password)(?:$|\s)/i.test(el.autocomplete || '')));
+    el.matches('input[type=file],input[type=hidden]') ||
+    /(?:^|\s)(one-time-code|cc-\S+|current-password|new-password)(?:$|\s)/i.test(el.autocomplete || '');
   const textBox = el => el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement &&
     ['text', 'search', 'tel', 'url', 'email'].includes(el.type));
   const route = el => el.matches('a[href],[role=link]') ||
@@ -52,7 +54,7 @@ export function webControls(input, share = null) {
     (el.getAttribute('aria-labelledby') || '').split(/\s+/).map(id => document.getElementById(id)?.textContent).join(' ').trim()
     || el.labels?.[0]?.innerText || el.getAttribute('placeholder') || el.title ||
     (el === document.scrollingElement ? document.title : el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ?
-      (['button', 'submit'].includes(el.type) ? el.getAttribute('value') : '') : el.innerText) || el.id || el.getAttribute('name'));
+      (['button', 'submit'].includes(el.type) ? el.getAttribute('value') : '') : el.innerText) || el.id || el.getAttribute('name'), exact ? 101 : 100);
   function describe(el) {
     const rect = el.getBoundingClientRect();
     return { role: role(el), name: label(el), enabled: !disabled(el), left: Math.round(rect.left), top: Math.round(rect.top),
@@ -67,6 +69,8 @@ export function webControls(input, share = null) {
     if (el instanceof HTMLSelectElement && !el.multiple) return el.selectedOptions[0]?.label ?? '';
     return textBox(el) ? el.value : null;
   };
+  const checked = el => el.matches('input[type=checkbox],input[type=radio]') ?
+    (el.indeterminate ? 'mixed' : String(el.checked)) : el.getAttribute('aria-checked');
   if (action === 'tree') {
     const lines = [];
     const query = share ? '' : clean(input.query).toLowerCase();
@@ -74,31 +78,41 @@ export function webControls(input, share = null) {
     const limit = !share && input.pageSize === 32 ? 32 : 120;
     let skipped = 0;
     let more = false;
+    let ready = false;
     const elements = document.querySelectorAll('html,input:not([type=hidden]),textarea,select,button,summary,a[href],a[onclick],h1,h2,h3,[role],[tabindex]');
+    if (exact && elements.length > 3000) return fail('too many candidates to verify a unique label');
     for (let i = 0; i < Math.min(elements.length, 3000); i++) {
       const el = elements[i];
       if (hidden(el)) continue;
       const info = describe(el);
       if (info.width < 1 || info.height < 1) continue;
-      if (query && !info.name.toLowerCase().includes(query)) continue;
+      if (exact) {
+        if (info.name.toLowerCase() !== query) continue;
+        if (lines.length) return fail('ambiguous label; read the tree and choose a unique ref');
+        ready = info.enabled;
+      } else if (query && !info.name.toLowerCase().includes(query)) continue;
       if (skipped < offset) { skipped++; continue; }
       if (lines.length === limit) { more = true; break; }
       const sig = signature(el, info);
       let token = state.nodes.get(el);
       let entry = state.byId.get(token);
       const old = fieldValue(el);
-      if (!entry || entry.sig !== sig || entry.old !== old) {
+      const mark = checked(el);
+      if (!entry || entry.sig !== sig || entry.old !== old || entry.mark !== mark || entry.review) {
+        if (entry) state.byId.delete(token);
         const bytes = crypto.getRandomValues(new Uint8Array(8));
         token = (lines.length + 1) + '-1-' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
         state.nodes.set(el, token);
         if (state.byId.size >= 480) state.byId.delete(state.byId.keys().next().value);
-        entry = { el, sig, old: old?.length > 2000 ? undefined : old };
+        entry = { el, sig, old: old?.length > 2000 ? undefined : old, mark };
         state.byId.set(token, entry);
       }
       lines.push('[' + token + '] ' + info.role + ' ' + JSON.stringify(info.name) + ' @' +
-        Math.round(info.left + info.width / 2) + ',' + Math.round(info.top + info.height / 2) + (info.enabled ? '' : ' disabled'));
+        Math.round(info.left + info.width / 2) + ',' + Math.round(info.top + info.height / 2) + (info.enabled ? '' : ' disabled') +
+        (mark === 'true' ? ' checked' : mark === 'mixed' ? ' mixed' : mark === 'false' ? ' unchecked' : ''));
       if (share && lines.length === limit) break;
     }
+    if (exact && !ready) return { pending: true };
     const next = more ? ', next offset=' + (offset + lines.length) :
       !share && elements.length > 3000 ? ', scan limited to 3000 candidates' : '';
     return { text: 'TREE ' + clean(document.title) + ' (' + lines.length + ' controls, top frame' + next + ')\n' + lines.join('\n') };
@@ -118,12 +132,14 @@ export function webControls(input, share = null) {
   if (action === 'inspect') {
     const field = fieldValue(el);
     const secret = protectedField(el);
-    if (field !== null && field.length <= 2000) entry.old = field;
+    entry.old = field?.length > 2000 ? undefined : field;
+    entry.mark = checked(el);
+    entry.review = false;
     return { text: JSON.stringify({ found: true, control: info, focused: el === document.activeElement,
       value: field?.slice(0, 2000) ?? null, valueStatus: secret ? 'protected' : field === null ? 'unsupported' : 'available',
       valueSource: field === null ? null : 'DOM', truncated: (field?.length ?? 0) > 2000, readOnly: field === null ? null : !!el.readOnly,
-      toggle: info.role === 'CheckBox' ? (el.checked || el.getAttribute('aria-checked') === 'true' ? 'On' : 'Off') : null,
-      selected: info.role === 'RadioButton' ? !!el.checked : null }) };
+      toggle: info.role === 'CheckBox' ? (entry.mark === 'mixed' ? 'Indeterminate' : entry.mark === 'true' ? 'On' : 'Off') : null,
+      selected: info.role === 'RadioButton' ? entry.mark === 'true' : null }) };
   }
   if (share && action === 'follow' && el.matches('a[download]')) return fail('downloads are unavailable in shared tabs');
   if (!info.enabled || protectedField(el) || el.matches('input[type=file],input[type=hidden],input[type=reset],a[download]') ||
@@ -199,6 +215,8 @@ export function webControls(input, share = null) {
     el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: input.x, clientY: input.y }));
   } else if ((action === 'invoke' && ['Button', 'Hyperlink', 'Summary'].includes(info.role)) ||
       (action === 'toggle' && info.role === 'CheckBox') || (action === 'select' && info.role === 'RadioButton')) {
+    if (entry.review || entry.mark !== checked(el)) return fail('control state changed; inspect before acting again');
+    if (action === 'toggle' || action === 'select') entry.review = true;
     el.click();
   } else if (['expand', 'collapse'].includes(action) && el.parentElement?.matches('details') && el.matches('summary')) {
     el.parentElement.open = action === 'expand';

@@ -14,7 +14,7 @@ function tool(name,description,actions,extra={}){
 }
 const browserFields={
   open:['url','engine','query','resource'],chrome_tab:['url'],edge_tab:['url'],
-  navigate:['url','query'],tree:['query','offset'],read:[],inspect:['ref'],capture:[],see:['question'],
+  navigate:['url','query'],tree:['query','offset','wait_ms'],read:[],inspect:['ref'],capture:[],see:['question'],
   click:['ref'],drag:['frame','x','y','toX','toY'],invoke:['ref'],follow:['ref'],
   toggle:['ref'],expand:['ref'],collapse:['ref'],select:['ref','value'],
   scroll:['ref','value'],key:['ref','value'],set:['ref','value'],append:['ref','value'],
@@ -25,7 +25,7 @@ export const extraTools=[
   tool('session','Open an isolated session. Pass returned session to subsequent calls. Close to release resources.',['open','close']),
   tool('vision','model_test checks local vision using synthetic digits only. Other window operations require a bound inactive target. list returns window IDs. capture returns PNG and one-use frame. ocr reads one window. see asks a local model about a bound inactive window using question.',['status','model_test','list','capture','ocr','see'],{target:str,window:num,question:{...str,maxLength:2000}}),
   tool('input','Experimental. Use target + fresh capture frame, PNG pixel x,y and toX,toY for drag. Only one visible app window. Verify effect separately.',['status','click','drag','key'],{target:str,frame:str,x:num,y:num,toX:num,toY:num,key:{enum:['Up','Down','Left','Right','Space','Tab','Enter','Escape','PageUp','PageDown','Home','End'],type:'string'}}),
-  tool('browser','Open disposable Chromium with url, optional engine and resource. chrome_tab/edge_tab require an explicitly shared origin. tree for refs, read for article, capture for PNG, see with question for local vision on a disposable page only. click with ref or frame+x+y. drag adds toX,toY. Close when done.',Object.keys(browserFields),{url:str,ref:str,value:str,query:str,question:{...str,maxLength:2000},offset:num,frame:str,x:num,y:num,toX:num,toY:num,engine:{type:'string',enum:['auto','chrome','edge','chromium']},resource:str,jobs:num}),
+  tool('browser','Open disposable Chromium with url, optional engine and resource. chrome_tab/edge_tab require an explicitly shared origin. tree for refs, read for article, capture for PNG, see with question for local vision on a disposable page only. click with ref or frame+x+y. drag adds toX,toY. Close when done.',Object.keys(browserFields),{url:str,ref:str,value:str,query:str,question:{...str,maxLength:2000},offset:num,wait_ms:{type:'integer',minimum:1,maximum:10000},frame:str,x:num,y:num,toX:num,toY:num,engine:{type:'string',enum:['auto','chrome','edge','chromium']},resource:str,jobs:num}),
 ];
 const browsers=new Set();
 const busy=new Set();
@@ -56,8 +56,11 @@ export function validate(name,a){
     session:{open:[],close:[]}
   }[name];
   if(!schema.properties.action.enum.includes(a.action))throw Error('Invalid action');
+  if(a.wait_ms!==undefined && (!Number.isInteger(a.wait_ms)||a.wait_ms<1||a.wait_ms>10000||
+      typeof a.query!=='string'||!a.query.trim()||a.query.length>100||a.offset!==undefined))
+    throw Error('A label wait requires query and wait_ms from 1 to 10000 without offset');
   const allowed=name==='browser'&&a.action==='click'&&!Object.hasOwn(a,'ref')?['frame','x','y']:fields[a.action];
-  for(const field of allowed)if(!['query','offset','engine','resource','jobs'].includes(field)&&!(a.action==='select'&&field==='value')&&!Object.hasOwn(a,field))throw Error('Missing '+field);
+  for(const field of allowed)if(!['query','offset','wait_ms','engine','resource','jobs'].includes(field)&&!(a.action==='select'&&field==='value')&&!Object.hasOwn(a,field))throw Error('Missing '+field);
   for(const [k,v] of Object.entries(a)){
     if(!['action','session',...allowed].includes(k))throw Error('Unexpected '+k);
     if(k==='question' && (typeof v!=='string'||!v.trim()||v.length>2000))throw Error('Invalid question');
@@ -108,6 +111,7 @@ export function features(approve,check,slot=()=>undefined){
         browsers.add(browser);
       }
       if(!browser)throw Error('Open browser first');
+      if(a.wait_ms!==undefined && browser instanceof MacTab)throw Error('Label waits require an isolated browser');
       let indicatorPID;
       try{
         if(browser instanceof MacTab){

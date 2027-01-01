@@ -22,7 +22,9 @@ Use `computer_background`. Bind inactive pid, edge/chrome with url for a fresh b
 edge_tab/chrome_tab with only the user-shared HTTPS origin as url. Reuse target and refs.
 For shared links (JS, _blank) use same-origin follow, then new refs. No raw URLs or pixels.
 For isolated browsers use query on open, navigate or tree to match labels. For more matches
-repeat tree with the same query and next offset. Inspect a ref to read its value.
+repeat tree with the same query and next offset. For a delayed exact label use tree
+with query and wait_ms (1-10000), without offset or depth. Inspect a ref to read
+its value. After toggle or radio selection, inspect again before another change.
 Use fresh frames and local points only for authorized captures. Verify and stop.
 Never fall back to foreground. The desktop tools below apply only in Both mode.
 Call capacity with jobs left. Start up to recommended isolated sessions within additional.

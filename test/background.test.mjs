@@ -100,6 +100,61 @@ const frame = '0123456789abcdefabadcafe';
 const input = { target, ref };
 const parse = (args) => parseBackground(backgroundCli(args).slice(1));
 
+test('bounded browser label waits allow only isolated, unpaged, read-only observations', () => {
+  const args = { action: 'tree', target: 'chrome:' + 'a'.repeat(32), query: 'Save', wait_ms: 1 };
+  for (const wait_ms of [1, 500, 10000]) assert.equal(parse({ ...args, wait_ms }).writes, false);
+  for (const change of [{ wait_ms: 0 }, { wait_ms: 10001 }, { wait_ms: 1.5 }, { target }, { target: 'edge_tab:' + '1'.repeat(32) },
+    { offset: 0 }, { depth: 1 }, { action: 'invoke', ref }, { action: 'chrome', url: 'https://example.org' }])
+    assert.throws(() => parse({ ...args, ...change }));
+  assert.throws(() => parse({ action: 'tree', target: args.target, wait_ms: 10 }), /query/);
+});
+
+test('a browser wait fails on navigation, ambiguity, expiry or cancellation and never sends input', async () => {
+  const frame = { id: '1', url: 'http://localhost/', loaderId: 'a' };
+  for (const mode of ['navigation', 'ambiguous', 'expired', 'cancelled', 'ready']) {
+    const controller = new AbortController();
+    const session = new BrowserSession('chrome', 'fixture', {}, { check() {}, ready: () => 'READY' });
+    let reads = 0;
+    session.page = async (method, params) => {
+      if (method === 'Page.getFrameTree') return { frameTree: { frame: mode === 'navigation' && reads ? { ...frame, loaderId: 'b' } : frame } };
+      if (method === 'Page.createIsolatedWorld') return { executionContextId: 1 };
+      assert.equal(method, 'Runtime.callFunctionOn');
+      assert.equal(params.arguments[0].value.action, 'tree');
+      reads++;
+      if (mode === 'cancelled') controller.abort(Error('cancelled'));
+      const value = mode === 'ambiguous' ? { error: 'ambiguous' } : mode === 'expired' ? { pending: true } : { text: 'Ready' };
+      return { result: { value } };
+    };
+    const promise = session.run({ action: 'tree', query: 'Ready', wait_ms: mode === 'expired' ? 25 : 500 }, controller.signal);
+    if (mode === 'ready') assert.match((await promise).content[0].text, /Ready/);
+    else await assert.rejects(promise, { navigation: /page changed/, ambiguous: /ambiguous/, expired: /timed out/, cancelled: /cancelled/ }[mode]);
+    if (mode !== 'expired') assert.equal(reads, 1);
+  }
+});
+
+test('a slow readiness check cannot outlive a label wait or resume its page read after cancellation', { timeout: 5000 }, async () => {
+  for (const cancel of [true, false]) {
+    let enter, finish, reads = 0;
+    const entered = new Promise(resolve => { enter = resolve; });
+    const gate = new Promise(resolve => { finish = resolve; });
+    const session = new BrowserSession('chrome', 'fixture', {}, { check() {}, ready() { enter(); return gate; } });
+    session.page = async method => {
+      reads++;
+      if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'a', url: 'http://localhost/', loaderId: 'b' } } };
+      assert.equal(method, 'Page.createIsolatedWorld');
+      return { executionContextId: 1 };
+    };
+    const controller = new AbortController();
+    const run = session.run({ action: 'tree', query: 'Ready', wait_ms: cancel ? 3000 : 60 }, controller.signal);
+    await entered;
+    if (cancel) controller.abort(Error('cancelled'));
+    try { await assert.rejects(run, cancel ? /cancelled/ : /timed out/); }
+    finally { finish('READY'); }
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(reads, 2);
+  }
+});
+
 test('only isolated observations can filter by label or continue a page', () => {
   const web = 'edge:' + 'a'.repeat(32);
   const tab = 'chrome_tab:' + 'b'.repeat(32);

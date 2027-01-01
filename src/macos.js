@@ -156,6 +156,7 @@ export function session(lease){
       }
     }
     const {action,pid,target,ref,value}=a;
+    if(a.wait_ms!==undefined)throw Error('Label waits require an isolated browser');
     if(a.depth!==undefined&&(!Number.isInteger(a.depth)||a.depth<1||a.depth>20))throw Error('Invalid depth');
     if(a.offset!==undefined&&(!Number.isInteger(a.offset)||a.offset<0||a.offset>2999))throw Error('Invalid offset');
     if(action==='bind'){

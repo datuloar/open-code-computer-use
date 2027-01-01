@@ -29,7 +29,7 @@ const windowTools = [
   { name: 'windows', description: 'List visible windows and process IDs.', inputSchema: { type: 'object', additionalProperties: false, required: [], properties: {} } },
   tool('background', windowHelp,
     windowActions.filter(action => !['chrome', 'edge', 'edge_tab', 'chrome_tab', 'navigate', 'follow'].includes(action)),
-    { ...Object.fromEntries(Object.entries(fields).filter(([key]) => !['url', 'resource', 'query', 'offset', 'parallel'].includes(key))), ...windowFields }),
+    { ...Object.fromEntries(Object.entries(fields).filter(([key]) => !['url', 'resource', 'query', 'offset', 'wait_ms', 'parallel'].includes(key))), ...windowFields }),
   tool('indicator', 'Stop only your window session.', ['stop']),
 ];
 const text = value => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }] });

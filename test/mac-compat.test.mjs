@@ -14,6 +14,9 @@ test('macOS Windows-style browser routes isolate targets and validate frame oper
   assert.throws(()=>browserAlias(drag,'chrome:'+'1'.repeat(32)),/Unknown/);
   assert.throws(()=>browserAlias({...drag,frame:'stale'},target),/frame/);
   assert.deepEqual(browserAlias(drag,target).args,{action:'drag',frame:drag.frame,x:2,y:3,toX:5,toY:10});
+  const wait={action:'tree',query:'Ready',wait_ms:1250};
+  assert.deepEqual(browserAlias({...wait,target},target).args,wait);
+  assert.throws(()=>browserAlias({...wait,target,offset:0},target),/without offset/);
   assert.equal(browserAlias({action:'bind',pid:42}),undefined);
   assert.throws(()=>browserAlias({action:'edge_tab',url:'https://example.org/path'}),/origin/);
   assert.equal(browserAlias({action:'edge_tab',url:'https://example.org'}).args.action,'edge_tab');
@@ -22,6 +25,7 @@ test('macOS Windows-style browser routes isolate targets and validate frame oper
 test('macOS CLI parses commands without executing UI operations',()=>{
   const parsed=s=>JSON.parse(JSON.stringify(parseMacCommand(s.split(' '))));
   assert.deepEqual(parsed('background tree --target test --offset 9').arguments,{action:'tree',target:'test',offset:9});
+  assert.deepEqual(parsed('browser tree --query Save --wait-ms 500').arguments,{action:'tree',query:'Save',wait_ms:500});
   assert.deepEqual(parsed('invoke Button --pid 33'),{name:'tap',arguments:{text:'Button',pid:33,method:'invoke'}});
   assert.deepEqual(parsed('wheel -240 --horizontal').arguments,{notches:-2,horizontal:true});
   assert.deepEqual(parsed('shot --region 4 5 6 7').arguments,{x:4,y:5,width:6,height:7});

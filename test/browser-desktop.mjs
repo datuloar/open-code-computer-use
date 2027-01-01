@@ -36,8 +36,16 @@ const html = [
   '<button id="check">Check note</button><button id="counter" style="width:160px;height:60px">Count</button>',
   '<input type="checkbox" aria-label="Enabled"><button id="stale">Change note</button>',
   '<select aria-label="Color"><option>Green</option><option>Red</option><option disabled>Locked</option></select>',
-  '<h2 id="permissions">Waiting</h2><script>',
+  '<h2 id="permissions">Waiting</h2>',
+  '<input aria-label="Verification" autocomplete="one-time-code" value="test-protected-code">',
+  '<input aria-label="Card" autocomplete="cc-number" value="synthetic-card">',
+  '<input aria-label="Partial" id="partial" type="checkbox">',
+  '<input aria-label="Choice" type="radio" name="choices">',
+  '<div aria-disabled="true"><button>Unavailable</button></div>',
+  '<button>Duplicate</button><button disabled>Duplicate</button><button disabled>Not yet</button>',
+  '<div style="opacity:0"><button>Invisible</button></div><script>',
   'const note=document.querySelector("input");',
+  'document.getElementById("partial").indeterminate=true;',
   'check.onclick=()=>check.textContent="Result "+note.value;',
   'counter.onclick=()=>counter.textContent="Counted";',
   'stale.onclick=()=>note.value="Changed by page";',
@@ -106,6 +114,19 @@ try {
   const inspect = async ref => JSON.parse((await bg('inspect', { ref })).text);
   assert.equal((await inspect(secret)).valueStatus, 'protected');
   await bg('set', { ref: secret, value: 'blocked' }, /protected/);
+  assert.equal((await inspect(row(page, 'Verification').ref)).valueStatus, 'protected');
+  const card = row(page, 'Card').ref;
+  assert.equal((await inspect(card)).valueStatus, 'protected');
+  assert(!page.includes('synthetic-card'));
+  await bg('set', { ref: card, value: 'blocked' }, /protected/);
+  assert.equal((await inspect(row(page, 'Partial').ref)).toggle, 'Indeterminate');
+  await bg('invoke', { ref: row(page, 'Unavailable').ref }, /disabled/);
+  assert(!page.includes('Invisible') && !page.includes('test-protected-code'));
+  await bg('tree', { query: 'Duplicate', wait_ms: 1000 }, /ambiguous/);
+  await bg('tree', { query: 'Not yet', wait_ms: 300 }, /timed out/);
+  await bg('tree', { query: 'not', wait_ms: 300 }, /timed out/);
+  assert.equal(row((await bg('tree', { query: 'note', wait_ms: 2000 })).text, 'Note').ref, note);
+  pass('refuse ambiguous, partial and disabled matches; hide protected fields and invisible controls');
   await bg('tree', { target: app + ':' + '0'.repeat(32) }, /blocked/);
   pass('deny clipboard permissions, password access and another session');
   assert.equal((await inspect(note)).value, 'Draft');
@@ -124,7 +145,13 @@ try {
   pass('click a current window frame and refuse stale pixels');
   const toggle = row(await tree(), 'Enabled').ref;
   await bg('toggle', { ref: toggle });
+  await bg('toggle', { ref: toggle }, /inspect before/);
   assert.equal((await inspect(toggle)).toggle, 'On');
+  assert.match(await tree(), /CheckBox "Enabled" .* checked/);
+  const radio = row(await tree(), 'Choice').ref;
+  await bg('select', { ref: radio });
+  await bg('select', { ref: radio }, /inspect before/);
+  assert.equal((await inspect(radio)).selected, true);
   const list = row(await tree(), 'Color').ref;
   await bg('select', { ref: list, value: 'Locked' }, /enabled option/);
   await bg('select', { ref: list, value: 'Red' });

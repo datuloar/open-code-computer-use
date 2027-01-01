@@ -123,13 +123,14 @@ function controlCli(action, args) {
 export const TOOLS = [
   {
     name: 'background',
-    description: 'Bind inactive pid. edge/chrome + url + optional resource lock. Filter labels with query, page with offset. Shared tab follow by ref. capacity + jobs sizes teams.' + (native ? ' For parallel bind: ' + windowHelp : ''),
+    description: 'Bind inactive pid. edge/chrome + url + optional resource lock. Filter labels with query, page with offset. For isolated tree use query + wait_ms for one exact enabled label. Shared tab follow by ref. capacity + jobs sizes teams.' + (native ? ' For parallel bind: ' + windowHelp : ''),
     inputSchema: schema({
       action: { type: 'string', enum: native ? windowActions : backgroundActions }, ...target, target: { type: 'string' },
       ...(native ? { parallel: { type: 'boolean' }, ...windowFields } : {}),
       url: { type: 'string', maxLength: 4096 }, resource: { type: 'string' },
       jobs: { type: 'integer', minimum: 0, maximum: 2147483647 },
       query: { type: 'string', maxLength: 100 }, offset: { type: 'integer', minimum: 0, maximum: 2999 },
+      wait_ms: { type: 'integer', minimum: 1, maximum: 10000 },
       ref: { type: 'string' }, value: { type: 'string', maxLength: 2000 }, depth: { type: 'integer', minimum: 1, maximum: 20 },
       frame: { type: 'string' }, ...point, to_x: { type: 'integer' }, to_y: { type: 'integer' },
     }, ['action']),

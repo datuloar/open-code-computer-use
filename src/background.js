@@ -31,7 +31,7 @@ const fields = {
   chrome_tab: ['url'],
   navigate: ['target', 'url', 'query'],
   bind: ['pid', 'window', 'depth'],
-  tree: ['target', 'depth', 'query', 'offset'],
+  tree: ['target', 'depth', 'query', 'offset', 'wait_ms'],
   capture: ['target'],
   inspect: ['target', 'ref'],
   invoke: ['target', 'ref'],
@@ -47,7 +47,7 @@ const fields = {
   click: ['target', 'frame', 'x', 'y'],
   drag: ['target', 'frame', 'x', 'y', 'to_x', 'to_y'],
 };
-const numbers = { pid: [1, 2147483647], jobs: [0, 2147483647], depth: [1, 20], offset: [0, 2999],
+const numbers = { pid: [1, 2147483647], jobs: [0, 2147483647], depth: [1, 20], offset: [0, 2999], wait_ms: [1, 10000],
   x: [0, 32767], y: [0, 32767], to_x: [0, 32767], to_y: [0, 32767] };
 const keys = ['Enter', 'Tab', 'Space', 'Escape', 'PageUp', 'PageDown', 'End', 'Home', 'Left', 'Up', 'Right', 'Down'];
 export const backgroundActions = Object.keys(fields);
@@ -83,10 +83,12 @@ export function parseBackground([action, ...args]) {
   }
   for (const name of fields[action]) {
     if (action === 'select' && name === 'value') continue;
-    if (!['window', 'depth', 'resource', 'query', 'offset', 'jobs'].includes(name) && !Object.hasOwn(input, name))
+    if (!['window', 'depth', 'resource', 'query', 'offset', 'jobs', 'wait_ms'].includes(name) && !Object.hasOwn(input, name))
       throw new ToolError(action + ' requires ' + name);
   }
   if (input.target) checkTarget(input.target);
+  if (input.wait_ms !== undefined && (!input.query || input.offset !== undefined || input.depth !== undefined))
+    throw new ToolError('wait_ms requires a label query without offset or depth');
   if ((input.query !== undefined || input.offset !== undefined) && input.target &&
       (!isBrowserTarget(input.target) || input.target.includes('_tab:')))
     throw new ToolError('query and offset require an isolated browser');
