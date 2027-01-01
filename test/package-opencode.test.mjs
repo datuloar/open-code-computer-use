@@ -33,6 +33,7 @@ test('GitHub export contains a complete portable English repository and passes t
   assert.equal(manifest.name, 'opencode-computer-use');
   assert.equal(manifest.private, true);
   assert.equal(manifest.repository.url, 'git+https://github.com/datuloar/open-code-computer-use.git');
+  assert.ok(existsSync(join(result.directory, 'opencode/desktop/index.js')));
   assert.equal(manifest.dependencies, undefined);
   for (const path of manifest.files) assert.ok(existsSync(join(result.directory, path)), path);
   const inventory = JSON.parse(readFileSync(result.manifest, 'utf8')).files;

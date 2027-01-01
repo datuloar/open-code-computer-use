@@ -8,6 +8,14 @@ export function isolatedCall(name, args) {
     || /^(chrome|edge):[a-f0-9]{32}$/.test(args?.target));
 }
 
+export function desktopInput(name, args, restricted) {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) throw new ToolError('arguments must be an object');
+  if (Object.hasOwn(args, '_cu')) throw new ToolError('session binding is reserved for OpenCode');
+  if (name !== 'background' || args.action !== 'bind' || !restricted) return args;
+  if (args.parallel !== undefined && args.parallel !== true) throw new ToolError('background-only desktop binds use private window sessions');
+  return { ...args, parallel: true };
+}
+
 export class ControlLease {
   constructor(owner, id) {
     if (!owner || typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id))
@@ -18,8 +26,15 @@ export class ControlLease {
     this.busy = this.path + '.busy';
   }
 
-  static create(owner, kind) {
-    const lease = new ControlLease(owner, randomBytes(16).toString('hex'));
+  static sessionKey(owner, sessionID) {
+    if (!owner || typeof sessionID !== 'string' || !sessionID.trim() || sessionID.length > 512)
+      throw new ToolError('OpenCode session identity is required');
+    return createHmac('sha256', owner).update('desktop-v2:').update(sessionID).digest('hex').slice(0, 32);
+  }
+
+  static create(owner, kind, id = randomBytes(16).toString('hex')) {
+    const lease = new ControlLease(owner, id);
+    if (lease.active()) throw new ToolError('wait for the previous session to stop');
     writeFileSync(lease.path, kind, { flag: 'wx' });
     return lease;
   }

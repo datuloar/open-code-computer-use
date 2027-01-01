@@ -4,11 +4,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { basename, dirname, join, resolve } from 'node:path';
-import { configureOpenCode, createOpenCodeHooks, pluginUrl, instructionsPath } from '../src/opencode.js';
+import { configureOpenCode, createControlRouter, createOpenCodeHooks, desktopServer, desktopUrl, pluginUrl, instructionsPath } from '../src/opencode.js';
 import { installOpenCode, parseConfig } from '../src/install-opencode.js';
 import { diagnose } from '../src/doctor.js';
 import { TOOLS } from '../src/mcp.js';
-import { ControlLease } from '../src/control-lease.js';
+import { ControlLease, desktopInput } from '../src/control-lease.js';
 import FixtureGuard from './opencode-fixture-guard.js';
 
 const folders = [];
@@ -42,6 +42,130 @@ test('preview and cursor preferences survive reinstall and reject malformed chan
   assert.throws(() => install({ cursorColor: '#123' }), /RRGGBB/);
   assert.throws(() => install({ secondCursorColor: '#fffFFF extra' }), /RRGGBB/);
   assert.equal(readFileSync(configPath, 'utf8'), saved);
+});
+
+test('Desktop V2 preserves JSONC, unrelated plugins and settings across update and removal', () => {
+  const configDir = fixture();
+  const file = join(configDir, 'opencode.jsonc');
+  const original = '\uFEFF{\r\n  // 🌍 keep this line\r\n  "extra":{"plugins":["nested"]},\r\n' +
+    '  "plugins": [/* mine */ {"package":"local", "options":{"x":[true,","]}},],\r\n' +
+    '  "mcp":{"servers":{"kept":{"disabled":true}}},\r\n}';
+  writeFileSync(file, original);
+  const read = () => readFileSync(file, 'utf8');
+  const installed = installOpenCode({ configDir, configPath: file, announceSeconds: 7 });
+  assert.equal(readFileSync(join(installed.backups, 'opencode-config.jsonc'), 'utf8'), original);
+  assert(read().includes('// 🌍 keep this line\r\n'));
+  assert(read().includes('/* mine */'));
+  assert.equal(parseConfig(read()).plugins[0].package, desktopUrl);
+  assert(!read().includes('OPENCODE_CU_OWNER'));
+  assert.equal(diagnose({ configDir, configPath: file }).mode, 'BackgroundOnly');
+  assert.equal(installOpenCode({ configDir, configPath: file }).backups, null);
+  installOpenCode({ configDir, configPath: file, mode: 'Both' });
+  assert.equal(diagnose({ configDir, configPath: file }).mode, 'Both');
+  assert.equal(diagnose({ configDir, configPath: file }).countdown, 7);
+  installOpenCode({ configDir, configPath: file, uninstall: true });
+  assert.deepEqual(parseConfig(read()), parseConfig(original));
+  assert(read().includes('/* mine */'));
+  assert(!existsSync(installed.skill));
+});
+
+test('a V1 server named servers stays on V1 and mixed installations leave the config untouched', () => {
+  const configDir = fixture();
+  const file = join(configDir, 'opencode.json');
+  const servers = { type: 'local', command: ['node', 'example.js'] };
+  writeFileSync(file, JSON.stringify({ mcp: { servers }, plugin: ['fixture'] }));
+  installOpenCode({ configDir, configPath: file });
+  const original = readFileSync(file, 'utf8');
+  const saved = JSON.parse(original);
+  assert.deepEqual(saved.mcp.servers, servers);
+  assert.equal(saved.plugins, undefined);
+  assert.equal(diagnose({ configDir, configPath: file }).adapter, undefined);
+  assert.throws(() => installOpenCode({ configDir, configPath: file, desktop: true }), /separate configs/);
+  assert.equal(readFileSync(file, 'utf8'), original);
+  const mixed = JSON.stringify({ ...saved, plugins: [] });
+  writeFileSync(file, mixed);
+  assert.throws(() => installOpenCode({ configDir, configPath: file }), /separate configs/);
+  assert.equal(readFileSync(file, 'utf8'), mixed);
+  assert.equal(diagnose({ configDir, configPath: file }).ok, false);
+});
+
+test('Desktop updates keep the selected runtime and report duplicate registrations', () => {
+  const configDir = fixture();
+  const file = join(configDir, 'opencode.json');
+  installOpenCode({ configDir, configPath: file, desktop: true, node: 'custom-node', announceSeconds: 7 });
+  installOpenCode({ configDir, configPath: file, preview: 'Off' });
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  assert.equal(saved.plugins[0].options.node, 'custom-node');
+  assert.equal(saved.plugins[0].options.announceSeconds, 7);
+  assert(diagnose({ configDir, configPath: file }).ok);
+  writeFileSync(file, JSON.stringify({ plugins: [...saved.plugins, desktopUrl] }));
+  assert.equal(diagnose({ configDir, configPath: file }).ok, false);
+  assert.throws(() => installOpenCode({ configDir, configPath: file }), /Duplicate/);
+});
+
+test('Desktop V2 works on a new config and does not replace an existing computer server', () => {
+  const configDir = fixture();
+  const file = join(configDir, 'opencode.json');
+  const install = settings => installOpenCode({ configDir, configPath: file, desktop: true, ...settings });
+  const installed = install({});
+  const config = JSON.parse(readFileSync(file, 'utf8'));
+  const plugin = config.plugins[0];
+  assert.equal(plugin.package, desktopUrl);
+  const server = desktopServer(plugin.options, 'test');
+  assert.equal(server.environment.OPENCODE_CU_BACKGROUND_ONLY, '1');
+  assert.equal(server.environment.OPENCODE_CU_DESKTOP, '1');
+  assert.equal(server.codemode, false);
+  assert.equal(server.pool, false);
+  assert.equal(server.protocol, 'legacy');
+  assert.equal(server.timeout.execution, 120000);
+  assert(!config.mcp && !config.plugin);
+  writeFileSync(file, JSON.stringify({ plugins: ['first', plugin, 'last'] }));
+  install({ uninstall: true });
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).plugins, ['first', 'last']);
+  writeFileSync(file, `{"plugins":[${JSON.stringify(plugin)} /* keep */,]}`);
+  install({ uninstall: true });
+  assert.equal(readFileSync(file, 'utf8'), '{"plugins":[ /* keep */]}');
+  writeFileSync(file, JSON.stringify({ plugins: ['first', plugin] }));
+  install({ uninstall: true });
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).plugins, ['first']);
+  const conflict = '{"mcp":{"servers":{"computer":{"disabled":true}}}}';
+  writeFileSync(file, conflict);
+  assert.throws(() => install({}), /already in use/);
+  assert.equal(readFileSync(file, 'utf8'), conflict);
+  assert(!existsSync(installed.skill));
+});
+
+test('Desktop chat leases require the right session and owner without adding model-visible arguments', async () => {
+  const owner = 'test-desktop:' + process.pid;
+  const router = createControlRouter({ owner, desktop: true });
+  router.configure({ OPENCODE_CU_BACKGROUND_ONLY: '1' });
+  const call = id => ({ sessionID: id, id: 'call-' + id, tool: 'computer_background' });
+  const args = { action: 'chrome', url: 'http://localhost/' };
+  try {
+    const binding = await router.before(call('a'), args);
+    assert.equal(binding, ControlLease.sessionKey(owner, 'a'));
+    assert.notEqual(binding, ControlLease.sessionKey('another client', 'a'));
+    assert.notEqual(binding, ControlLease.sessionKey(owner, 'b'));
+    assert(!Object.hasOwn(args, '_cu'));
+    assert.throws(() => desktopInput('background', { ...args, _cu: binding }, true), /reserved/);
+    assert.throws(() => ControlLease.sessionKey(owner, ''), /identity/);
+    await assert.rejects(router.before(call('b'), { action: 'tree', target: 'chrome:' + 'a'.repeat(32) }), /own browser/);
+    await router.after({ ...call('a'), id: 'other-call' }, args);
+    await assert.rejects(router.before(call('a'), args), /previous input/);
+    await router.after(call('a'), args);
+    assert.equal(new ControlLease(owner, binding).kind(), '');
+    const bind = desktopInput('background', { action: 'bind', pid: 123 }, true);
+    assert.equal(bind.parallel, true);
+    assert.throws(() => desktopInput('background', { ...bind, parallel: false }, true), /private/);
+    await assert.rejects(router.before(call('b'), { action: 'inspect', target: '1:2:3' }), /own inactive/);
+    const key = await router.before(call('b'), bind);
+    const lease = new ControlLease(owner, key);
+    assert.equal(lease.kind(), 'window');
+    await router.stopSession('a');
+    assert.equal(lease.kind(), 'window');
+    await router.stopSession('b');
+    assert.equal(lease.kind(), '');
+  } finally { await router.dispose(); }
 });
 
 test('background-only mode persists, limits hooks and keeps one session in control', async () => {

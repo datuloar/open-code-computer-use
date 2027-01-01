@@ -24,7 +24,9 @@ import { BrowserSession } from './browser-session.js';
 import { windowDriver } from './window-team.js';
 import { windowActions, windowFields, windowHelp } from './window-actions.js';
 import { BrowserPool } from './browser-pool.js';
-import { ControlLease, isolatedCall } from './control-lease.js';
+import { ControlLease, desktopInput, isolatedCall } from './control-lease.js';
+import { browserPath } from './chromium-pipe.js';
+import { parseAnnounceSeconds } from './settings.js';
 import { TabSession } from './tab-session.js';
 import { BackendHost } from './host.js';
 import { ToolError } from './tool-error.js';
@@ -33,6 +35,9 @@ const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const MAX_WAIT_SECONDS = 30;
 const BACKGROUND_ONLY = (process.env.OPENCODE_CU_BACKGROUND_ONLY ?? '0') !== '0';
+const DESKTOP = process.env.OPENCODE_CU_DESKTOP === '1';
+if (DESKTOP && (!process.env.OPENCODE_CU_OWNER || process.env.OPENCODE_CU_ROUTED !== '1'))
+  throw new Error('OpenCode Desktop requires a routed server with a unique owner');
 const OWNER = process.env.OPENCODE_CU_OWNER || `mcp:${randomUUID()}`;
 const pool = process.env.OPENCODE_CU_ROUTED === '1' ? new BrowserPool(OWNER) : null;
 const native = pool && process.platform === 'win32' ? windowDriver() : null;
@@ -381,10 +386,27 @@ export function isInputTool(tool, input) {
   return typeof tool?.gated === 'function' ? tool.gated(input) : Boolean(tool?.gated);
 }
 
+const statusTool = {
+  name: 'status',
+  description: 'Check mode, browser availability and physical ESC state without reading windows or starting control.',
+  inputSchema: schema({}),
+  local: () => JSON.stringify({
+    version: VERSION, mode: BACKGROUND_ONLY ? 'BackgroundOnly' : 'Both',
+    browsers: ['chrome', 'edge'].filter(name => {
+      try { return Boolean(browserPath(name)); }
+      catch (error) { if (error instanceof ToolError) return false; throw error; }
+    }),
+    countdownSeconds: parseAnnounceSeconds(process.env.OPENCODE_CU_ANNOUNCE_SECONDS),
+    physicalStop: Number.isFinite(humanStopSeconds()),
+    indicator: !indicatorIsUp() ? 'off' : indicatorOwner() === OWNER ? 'this server' : 'another client',
+  }),
+};
+
 export function publishedTools(restricted = BACKGROUND_ONLY) {
-  if (!restricted) return TOOLS;
+  const tools = DESKTOP ? [statusTool, ...TOOLS] : TOOLS;
+  if (!restricted) return tools;
   const stop = TOOLS.find((tool) => tool.name === 'indicator');
-  return [...TOOLS.filter((tool) => ['windows', 'background'].includes(tool.name)),
+  return [...tools.filter((tool) => ['windows', 'background', 'status'].includes(tool.name)),
     { ...stop, description: 'Stop background control.', inputSchema: schema({ action: { type: 'string', enum: ['stop'] } }, ['action']) }];
 }
 
@@ -430,6 +452,7 @@ async function callTool(name, args, signal, lease) {
   const input = args === undefined ? {} : args;
   validateArguments(tool.inputSchema, input);
   signal?.throwIfAborted();
+  if (tool === statusTool) return { content: [{ type: 'text', text: tool.local() }] };
   if (native && name === 'background' && ['sessions', 'capacity'].includes(input.action) && input.parallel) {
     const { parallel, ...local } = input;
     backgroundCli(local);
@@ -545,10 +568,20 @@ function serial(task) {
 
 function route(params, request) {
   const name = params?.name;
-  const input = params?.arguments;
-  const status = name === 'background' && ['sessions', 'capacity'].includes(input?.action);
+  const input = DESKTOP ? desktopInput(name, params?.arguments === undefined ? {} : params.arguments, BACKGROUND_ONLY) : params?.arguments;
+  const status = DESKTOP && name === 'status' || name === 'background' && ['sessions', 'capacity'].includes(input?.action);
   const stop = name === 'indicator' && input?.action === 'stop';
-  const lease = pool && Object.hasOwn(input ?? {}, '_cu') ? new ControlLease(OWNER, input._cu) : null;
+  let lease = null;
+  if (DESKTOP && !status) {
+    const key = ControlLease.sessionKey(OWNER, params?._meta?.['ai.opencode/sessionID']);
+    const candidate = new ControlLease(OWNER, key);
+    if (candidate.kind()) lease = candidate;
+    if (stop && !lease) {
+      validateArguments(publishedTools().find(tool => tool.name === 'indicator').inputSchema, input);
+      return { result: { content: [{ type: 'text', text: 'STOPPED (no session)' }] } };
+    }
+    if (BACKGROUND_ONLY && name === 'background' && !lease) throw new ToolError('bind or open a target in this chat first');
+  } else if (!DESKTOP && pool && Object.hasOwn(input ?? {}, '_cu')) lease = new ControlLease(OWNER, input._cu);
   const windowCall = native && lease?.kind() === 'window';
   const web = pool && (isolatedCall(name, input) || stop && lease?.kind() === 'web');
   const browserAccess = name === 'background' && isBrowserTarget(input?.target);
@@ -560,8 +593,8 @@ function route(params, request) {
     }
     lease.require(windowCall ? 'window' : web ? 'web' : 'desktop');
   }
-  const args = lease ? { ...input } : input;
-  if (lease) delete args._cu;
+  const args = lease && !DESKTOP ? { ...input } : input;
+  if (lease && !DESKTOP) delete args._cu;
   return { name, args, lease, parallel: status || web || windowCall, windowCall, status };
 }
 
@@ -593,7 +626,8 @@ export async function handle(message) {
         protocolVersion: PROTOCOLS.includes(requested) ? requested : PROTOCOLS[0],
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'opencode-computer-use', version: VERSION },
-        instructions: BACKGROUND_ONLY ? 'Background only. Bind inactive pid, use edge/chrome with url for isolation, or edge_tab/chrome_tab with the shared HTTPS origin as url. Use follow with the link ref, then use fresh refs. Verify and stop. Never switch focus.' : INSTRUCTIONS,
+        instructions: (DESKTOP ? 'Use computer_status for installed browsers and physical ESC. For computer_background tree with target, query and wait_ms (1-10000), wait for one exact enabled label. Use fresh refs. Stop with computer_indicator action stop before leaving. Never replay an uncertain input. ' : '') +
+          (BACKGROUND_ONLY ? 'Background only. Bind inactive pid, use edge/chrome with url for isolation, or edge_tab/chrome_tab with the shared HTTPS origin as url. Use follow with the link ref, then use fresh refs. Verify and stop. Never switch focus.' : INSTRUCTIONS),
       });
     }
     case 'ping':

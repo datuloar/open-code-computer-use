@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { createOpenCodeHooks } from '../src/opencode.js';
+import { createControlRouter, createOpenCodeHooks, desktopServer } from '../src/opencode.js';
+import { desktopInput } from '../src/control-lease.js';
 import { closeManagers, exerciseManagers, launchManagers, managerField } from './window-apps.mjs';
 import { once } from 'node:events';
 import { exerciseAreas } from './window-areas.mjs';
@@ -36,14 +37,17 @@ async function exercise({ windows, fixture, pass, report, folder, real, shared, 
   const before = await human.send('activity');
   assert.ok(before.focused);
   const clients = [];
-  const routed = process.argv.includes('--routed');
+  const desktop = process.argv.includes('--desktop');
+  const routed = desktop || process.argv.includes('--routed');
   const owner = 'window-test:' + randomUUID();
-  const hooks = createOpenCodeHooks({ owner });
+  const hooks = desktop ? createControlRouter({ owner, desktop }) : createOpenCodeHooks({ owner });
+  const environment = desktop ? desktopServer({}, owner).environment : routed ? { OPENCODE_CU_OWNER: owner, OPENCODE_CU_ROUTED: '1' } : {};
+  if (desktop) hooks.configure(environment);
   async function connect(app, i = windows.indexOf(app)) {
     const sessionID = randomUUID();
     const server = spawn(process.execPath, [join(root, 'opencode/mcp.js'), ...routed ? [] : ['--window-team']], {
       windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env,
-        ...(routed ? { OPENCODE_CU_OWNER: owner, OPENCODE_CU_ROUTED: '1' } : {}),
+        ...environment,
         OPENCODE_CU_FIXTURE_PID: String(app.pid), OPENCODE_CU_ANNOUNCE_SECONDS: '3' },
     });
     clients.push(server);
@@ -51,11 +55,15 @@ async function exercise({ windows, fixture, pass, report, folder, real, shared, 
     let id = 0;
     async function call(name, args, refuse) {
       const tool = 'computer_' + name;
-      if (routed) {
+      const event = { tool, sessionID, id: 'call-' + (id + 1) };
+      if (desktop) await hooks.before(event, desktopInput(name, args, true));
+      else if (routed) {
         if (args.action === 'bind') args.parallel = true;
         await hooks['tool.execute.before']({ tool, sessionID }, { args });
       }
-      server.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name, arguments: args } }) + '\n');
+      const params = { name, arguments: args };
+      if (desktop) params._meta = { 'ai.opencode/sessionID': sessionID };
+      server.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params }) + '\n');
       let timer;
       try {
         const response = await Promise.race([lines.next(), new Promise((_, reject) => {
@@ -69,7 +77,8 @@ async function exercise({ windows, fixture, pass, report, folder, real, shared, 
         return { text, data: reply.result.content[1]?.data };
       } finally {
         clearTimeout(timer);
-        if (routed) await hooks['tool.execute.after']({ sessionID, tool, args });
+        if (desktop) await hooks.after(event, args);
+        else if (routed) await hooks['tool.execute.after']({ sessionID, tool, args });
       }
     }
     const { text } = await call('background', { action: 'bind', pid: app.pid, window: app.title, depth: real ? 10 : 6,

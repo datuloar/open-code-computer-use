@@ -12,7 +12,7 @@ const rootFiles = ['install-mac.sh','uninstall-mac.sh','package-mac.sh','backend
   'OpenCode Mac.command', 'mac-opencode', 'backends/macos/confirm.swift', 'backends/macos/main.swift', 'backends/macos/build.sh', 'backends/macos/launcher.sh', 'backends/macos/Info.plist', 'LICENSE', 'llms.txt', 'install-opencode.ps1', 'install-vision.ps1', 'package-opencode.ps1',
   'install-vision-mac.sh', 'test/mac-fixture.swift', 'install-tabs-mac.mjs', 'backends/macos/preview.swift', 'backends/macos/foreground.swift', 'install-tabs.ps1', 'src/extension/manifest.json', '.gitattributes', '.gitignore',
   '.github/workflows/ci.yml', '.github/workflows/release.yml'];
-const adapterFiles = ['MAC.md', 'plugin.js', 'mcp.js', 'SKILL.md', 'INSTRUCTIONS.md', 'BACKGROUND.md', 'DESIGN.md',
+const adapterFiles = ['MAC.md', 'plugin.js', 'desktop/index.js', 'mcp.js', 'SKILL.md', 'INSTRUCTIONS.md', 'BACKGROUND.md', 'DESIGN.md',
   'skills/opencode-computer-use-setup/SKILL.md'];
 const documents = ['docs/MAC_TEAM.md','docs/MAC_INSTALL.md','docs/MAC_CLI.md','docs/MAC.md','docs/MAC_BROWSER.md','docs/MAC_VISION.md','README.md', 'AGENTS.md', 'opencode/README.md', 'docs/INSTALL.md', 'docs/AGENT_SETUP.md',
   'docs/BACKGROUND.md', 'docs/MCP.md', 'docs/SAFETY.md', 'docs/PUBLISHING.md', 'docs/VALIDATION.md'];

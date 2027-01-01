@@ -13,6 +13,8 @@ compatibility: OpenCode on an interactive Windows desktop with Node.js 18+ and W
 
 ## Background work
 
+Windows Desktop V2 has computer_status. Bind per chat.
+
 For inactive windows use parallel:true on capacity, sessions and bind. Use label and
 color (#RRGGBB). To share a window, select area by distinct native ref before input.
 Recapture for area-local pixels. Batch 1-8 ref steps. Copy/paste use private text.
@@ -21,10 +23,9 @@ Never replay a partial batch.
 Use `computer_background`. Bind inactive pid, edge/chrome with url for a fresh browser or
 edge_tab/chrome_tab with only the user-shared HTTPS origin as url. Reuse target and refs.
 For shared links (JS, _blank) use same-origin follow, then new refs. No raw URLs or pixels.
-For isolated browsers use query on open, navigate or tree to match labels. For more matches
-repeat tree with the same query and next offset. For a delayed exact label use tree
-with query and wait_ms (1-10000), without offset or depth. Inspect a ref to read
-its value. After toggle or radio selection, inspect again before another change.
+Isolated browsers accept query on open, navigate and tree. Page with next offset.
+For one exact label use tree, query and wait_ms (1-10000), no offset or depth.
+Inspect values and recheck toggles or radios before changing again.
 Use fresh frames and local points only for authorized captures. Verify and stop.
 Never fall back to foreground. The desktop tools below apply only in Both mode.
 Call capacity with jobs left. Start up to recommended isolated sessions within additional.
@@ -43,9 +44,8 @@ Stop ends your browser. Physical ESC stops all.
 | Inspect appearance or a value UIA cannot read | Cropped `computer_screenshot` for an image-capable model |
 | Answer a visual question for a text-only model | Cropped `computer_see` with a specific question if local vision is installed |
 
-Use OCR or vision for gaps in UIA. Avoid repeated full desktop reads. Refresh bounds after
-movement. Crop with `x`, `y`, `width`, `height` from observed bounds. Input points remain physical
-screen pixels. Text-only models cannot see images by path. Skip missing local vision.
+Fill UIA gaps with OCR or vision. Refresh moved bounds. Crop with `x`, `y`, `width`, `height`.
+Input uses physical screen pixels. Text-only models need OCR or installed local vision.
 For dialogs, inspect the foreground tree first. Use the observed dialog title to avoid the parent.
 
 ## Act and verify
@@ -115,8 +115,8 @@ For authorized replacement, focus the field, select the old value, type once and
 value. Submit only when requested. Read-only tasks need no focus or indicator.
 
 The pointer ring keeps the cursor visible. Only `hide_cursor: true` replaces it until stop.
-The plugin stops on completion, cancellation, permission waits, compaction and tool switches.
-Idle control expires after 60 seconds.
+Stop on completion, cancellation, compaction and tool switches. V1 stops on
+permission waits. Desktop V2 can keep a target during approval. Idle limit 60s.
 
 `computer_type` preserves Unicode and whitespace. Newline means Enter and tab means Tab; use at most
 2000 characters per call. `computer_press` accepts `Enter`, `Esc`, `Tab`, `PageDown`, `ctrl+l`,

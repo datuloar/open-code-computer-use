@@ -7,7 +7,7 @@ import OpenCodeComputerUse from '../opencode/plugin.js';
 
 const NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const PUBLISHED = ['src', 'backends', 'bin', 'opencode', 'install-opencode.ps1', 'install-tabs.ps1'];
-const REQUIRED = ['opencode/plugin.js', 'opencode/mcp.js', 'opencode/SKILL.md', 'opencode/INSTRUCTIONS.md',
+const REQUIRED = ['opencode/plugin.js', 'opencode/desktop/index.js', 'opencode/mcp.js', 'opencode/SKILL.md', 'opencode/INSTRUCTIONS.md',
   'opencode/BACKGROUND.md', 'src/background.js', 'src/doctor.js', 'opencode/skills/opencode-computer-use-setup/SKILL.md',
   'src/extension/tab-policy.js', 'backends/csharp/BrowserPanel.cs',
   'src/browser-preview.js', 'backends/csharp/BrowserPreview.cs', 'backends/csharp/PreviewChannel.cs',

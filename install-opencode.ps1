@@ -9,6 +9,7 @@ param(
     [ValidateRange(1, 6)][int]$MaxBrowsers,
     [ValidatePattern('^#[0-9A-Fa-f]{6}$')][string]$CursorColor,
     [ValidatePattern('^#[0-9A-Fa-f]{6}$')][string]$SecondCursorColor,
+    [switch]$Desktop,
     [switch]$Uninstall
 )
 
@@ -29,6 +30,7 @@ if ($CursorColor) { $arguments += @('--cursor-color', $CursorColor) }
 if ($SecondCursorColor) { $arguments += @('--second-cursor-color', $SecondCursorColor) }
 if ($PSBoundParameters.ContainsKey('AnnounceSeconds')) { $arguments += @('--announce-seconds', "$AnnounceSeconds") }
 if ($Uninstall) { $arguments += '--uninstall' }
+if ($Desktop) { $arguments += '--desktop' }
 & node @arguments
 if ($LASTEXITCODE -ne 0) { throw 'OpenCode installation failed.' }
 Write-Host 'Restart OpenCode to load the updated computer-use integration.'

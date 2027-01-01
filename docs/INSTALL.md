@@ -4,6 +4,25 @@ For [other MCP clients on Windows or macOS](MCP.md), register the local server d
 For [OpenCode on macOS](MAC_INSTALL.md), use the Mac source archive.
 On Windows, install the plugin from a Git clone or release ZIP and keep that folder on disk.
 
+## OpenCode Desktop V2 on Windows
+
+Use the CLI shipped with Desktop to check its version. The global `opencode`
+command can still point to V1. Keep V1 and V2 configurations in separate
+directories. The installer refuses mixed registrations and preserves unrelated
+settings and comments in a V2 JSONC file.
+
+For a V2 profile, run `node src/install-opencode.js --desktop` in the permanent
+installation folder. The adapter registers the local `computer` server. Do not
+add a second server with the same name. The default is `BackgroundOnly`.
+Use `computer_status` to verify the live connection without reading any window.
+To disconnect, run `node src/install-opencode.js --desktop --uninstall`.
+
+The adapter asks for permission before computer actions. An existing background
+session can stay open while Desktop asks for the next computer action. Use
+`computer_indicator` with `{"action":"stop"}` when done. Physical Esc stops
+all sessions. Test an isolated profile with `node test/opencode-desktop.mjs`
+followed by the full path to the Desktop CLI.
+
 ## Requirements
 
 | Requirement | Details |

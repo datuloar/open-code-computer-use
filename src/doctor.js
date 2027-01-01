@@ -3,8 +3,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { root, powershell } from './backend.js';
-import { pluginUrl, SERVER_NAME } from './opencode.js';
-import { installationPaths, parseConfig } from './install-opencode.js';
+import { desktopServer, pluginUrl, SERVER_NAME } from './opencode.js';
+import { desktopLayout, installationPaths, isDesktopPlugin, parseConfig } from './install-opencode.js';
 import { parseAnnounceSeconds } from './settings.js';
 
 function hostRegistered() {
@@ -29,8 +29,14 @@ export function diagnose(options = {}) {
   if (existsSync(file)) {
     try {
       const config = parseConfig(readFileSync(file, 'utf8'));
-      report.plugin = Array.isArray(config.plugin) && config.plugin.some(p => (Array.isArray(p) ? p[0] : p) === pluginUrl);
-      const entry = config.mcp?.[SERVER_NAME];
+      const v2 = desktopLayout(config);
+      const installed = config.plugins?.filter(isDesktopPlugin) ?? [];
+      if (installed.length > 1 || (installed.length && config.mcp?.servers?.[SERVER_NAME] !== undefined))
+        throw Error('Multiple computer registrations');
+      const desktop = installed[0];
+      report.plugin = Boolean(desktop) || Array.isArray(config.plugin) && config.plugin.some(p => (Array.isArray(p) ? p[0] : p) === pluginUrl);
+      const entry = desktop ? desktopServer(desktop.options, 'check') : v2 ? config.mcp?.servers?.[SERVER_NAME] : config.mcp?.[SERVER_NAME];
+      if (desktop) report.adapter = 'Desktop V2';
       if (entry !== undefined) {
         if (entry?.type !== 'local' || !Array.isArray(entry.command) || entry.command[1] !== join(root, 'opencode', 'mcp.js'))
           report.server = 'different';
@@ -38,7 +44,7 @@ export function diagnose(options = {}) {
           const restricted = entry.environment?.OPENCODE_CU_BACKGROUND_ONLY;
           report.mode = restricted === '1' ? 'BackgroundOnly' : restricted === '0' || restricted === undefined ? 'Both' : null;
           report.countdown = parseAnnounceSeconds(entry.environment?.OPENCODE_CU_ANNOUNCE_SECONDS);
-          report.server = entry.enabled === false ? 'disabled' : report.mode ? 'configured' : 'invalid';
+          report.server = entry.disabled === true || entry.enabled === false ? 'disabled' : report.mode ? 'configured' : 'invalid';
         }
       }
     } catch { report.server = 'invalid'; }

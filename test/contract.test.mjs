@@ -12,7 +12,7 @@ const fixtures = [];
 function packageFixture() {
   const folder = mkdtempSync(join(tmpdir(), 'opencode-cu-contract-'));
   fixtures.push(folder);
-  for (const file of ['README.md', 'package.json', 'install-opencode.ps1', 'opencode/plugin.js', 'opencode/mcp.js',
+  for (const file of ['README.md', 'package.json', 'install-opencode.ps1', 'opencode/plugin.js', 'opencode/desktop/index.js', 'opencode/mcp.js',
     'opencode/BACKGROUND.md', 'src/background.js', 'src/doctor.js', 'opencode/skills/opencode-computer-use-setup/SKILL.md',
     'src/extension/tab-policy.js', 'backends/csharp/BrowserPanel.cs',
     'src/browser-preview.js', 'backends/csharp/BrowserPreview.cs', 'backends/csharp/PreviewChannel.cs',
