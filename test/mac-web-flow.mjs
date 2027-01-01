@@ -6,7 +6,8 @@ import {MacBrowser} from '../src/mac-browser.js';
 import {waitForMacBrowser} from './mac-browser-ready.mjs';
 import {existsSync} from 'node:fs';
 process.env.OPENCODE_CU_PREVIEW='off';
-const server=createServer((req,res)=>{
+let visits=0;
+const server=createServer(async(req,res)=>{
   res.setHeader('Content-Type','text/html; charset=utf-8');
   if(req.url==='/stories')return res.end(`<title>Stories</title>
     <a href="/menu">Navigation</a><p>Introduction <b>with details</b><span hidden>Private</span></p>
@@ -14,7 +15,11 @@ const server=createServer((req,res)=>{
     <span class="titleline"><a hidden href="/bad">Hidden</a><a href="javascript:void(0)">Invalid</a>
     <a href="https://user:secret@example.invalid/">Credentials</a></span>
     ${Array.from({length:10},(_,i)=>`<span class="titleline"><a href="/item/${i}">News ${i}</a></span>`).join('')}`);
-  if(req.url==='/item')return res.end('<title>Описание</title><button onclick="localStorage.setItem(\'saved\',\'yes\');document.title=\'Сохранено\'">Сохранить</button>');
+  if(req.url==='/item'){
+    visits++;
+    await wait(180);
+    return res.end('<title>Описание</title><button onclick="localStorage.setItem(\'saved\',\'yes\');document.title=\'Сохранено\'">Сохранить</button>');
+  }
   res.end(`<title>Каталог</title>
     <input aria-label="Поиск" id="term">
     <button onclick="if(document.querySelector('#term').value==='Книга')document.querySelector('#item').hidden=false">Найти</button>
@@ -44,7 +49,21 @@ try{
   await run('open',{url,wait_ms:10000});
   assert.match(await run('set',{ref:await ref('Edit','Поиск'),value:'Книга'}),/VERIFIED/);
   await run('click',{ref:await ref('Button','Найти')});
+  const before=await first.session.frame();
   await run('click',{ref:await ref('Hyperlink','Книга')});
+  const deadline=performance.now()+8000;
+  for(;;){
+    first.check();
+    const remaining=deadline-performance.now();
+    assert(remaining>0,'Expected a new document after the book link');
+    const current=await first.session.frame(remaining);
+    if(current.loaderId!==before.loaderId){
+      assert.equal(current.url,url+'/item');
+      break;
+    }
+    await wait(50);
+  }
+  assert.equal(visits,1);
   await run('click',{ref:await ref('Button','Сохранить')});
   await tree(/TREE Сохранено/);
   await run('navigate',{url});
