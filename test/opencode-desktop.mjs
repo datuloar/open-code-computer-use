@@ -7,12 +7,14 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { brokerIsUp, humanStopSeconds, indicatorIsUp } from '../src/backend.js';
+import { brokerIsUp, humanStopSeconds, indicatorIsUp, indicatorOwner } from '../src/backend.js';
+import { ControlLease } from '../src/control-lease.js';
 import { installOpenCode } from '../src/install-opencode.js';
 import { diagnose } from '../src/doctor.js';
 
 const bin = process.argv[2];
-assert(bin, 'Pass the absolute OpenCode Desktop V2 CLI path');
+const paired = process.argv[3] === '--pair';
+assert(bin && process.argv.length === (paired ? 4 : 3), 'Pass the OpenCode Desktop V2 CLI path and optional --pair');
 assert.equal(process.platform, 'win32');
 assert(!indicatorIsUp() && !brokerIsUp() && !Number.isFinite(humanStopSeconds()), 'Desktop currently unavailable');
 const folder = mkdtempSync(join(tmpdir(), 'opencode-cu-desktop-test-'));
@@ -39,8 +41,8 @@ const save = () => writeFileSync(join(folder, 'report.json'), JSON.stringify(rep
 const pass = label => { report.checks.push(label); save(); console.log('PASS', label); };
 console.log('Desktop report folder', folder);
 save();
-const marker = 'Note-' + randomUUID().slice(0, 8);
-let visits = 0, submissions = 0, service, failure, base, task, tail = '';
+const tasks = new Map();
+let service, failure, base, tail = '';
 const temporary = () => readdirSync(tmpdir()).filter(name => /^opencode-cu-(web-|temp)|^opencode-cu\.lease-/.test(name));
 const previous = new Set(temporary());
 const clear = () => !indicatorIsUp() && temporary().every(name => previous.has(name));
@@ -50,64 +52,72 @@ const listen = async server => {
   return 'http://127.0.0.1:' + server.address().port;
 };
 const page = createServer((req, res) => {
-  if (req.url === '/saved/' + marker) { submissions++; res.end('ok'); return; }
-  if (req.url !== '/') { res.writeHead(404); res.end(); return; }
-  visits++;
+  const task = tasks.get(req.url.split('/')[1]);
+  if (!task) { res.writeHead(404).end(); return; }
+  if (req.url === '/' + task.marker + '/saved/' + task.marker) { task.submissions++; res.end('ok'); return; }
+  if (req.url !== '/' + task.marker) { res.writeHead(404).end(); return; }
+  task.visits++;
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.end(`<!doctype html><title>Isolated draft</title><input aria-label="Note" id="draft"><button id="save">Save</button><h2>Waiting</h2>
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(`<!doctype html><title>Isolated draft</title><input aria-label="Note" id="draft"><button id="save">Save</button><h2>Waiting ${task.marker}</h2>
     <script>save.onclick = async () => {
-      const answer = await fetch('/saved/' + encodeURIComponent(draft.value));
+      const answer = await fetch(location.pathname + '/saved/' + encodeURIComponent(draft.value));
       if (answer.ok) setTimeout(() => document.querySelector('h2').textContent = 'Saved ' + draft.value, 650);
     }</script>`);
 });
 const url = await listen(page);
 
-function next(body) {
+function next(body, task) {
   if (!task || task.done || !body.tools?.length) return;
+  const { marker } = task;
   const names = body.tools.map(item => item.function?.name).filter(name => name?.startsWith('computer_')).sort();
   assert.deepEqual(names, ['computer_background', 'computer_indicator', 'computer_status', 'computer_windows']);
   const last = JSON.stringify(body.messages.findLast(m => m.role === 'tool')?.content ?? '');
-  const step = task.calls.length - task.probes;
   const bg = args => ['computer_background', args];
-  if (step === 0) return ['computer_status', {}];
-  if (step === 1) {
+  const open = () => bg({ action: 'chrome', url: url + '/' + marker });
+  if (!task.action) return ['computer_status', {}];
+  if (task.action === 'computer_status') {
     assert.match(last, /BackgroundOnly/);
     assert.match(last, /chrome/);
     if (task.mode !== 'deny') return bg({ action: 'capacity', jobs: 1 });
-    return bg({ action: 'chrome', url });
+    return open();
   }
-  if (step === 2) {
+  if (task.action === 'capacity') {
     const text = last.replaceAll('\\"', '"');
-    if (task.waiting) {
-      if (/"additional"\s*:\s*[1-9]/.test(text)) {
-        task.waiting = false;
-        task.probes++;
-        return bg({ action: 'chrome', url });
-      }
-      assert.match(text, /"additional"\s*:\s*0/);
-      assert(task.probes < 20, 'No browser capacity in the Desktop fixture');
-      task.probes++;
-      return bg({ action: 'capacity', jobs: 1 });
-    }
+    if (/"additional"\s*:\s*[1-9]/.test(text)) return open();
+    assert.match(text, /"additional"\s*:\s*0/);
+    assert(++task.probes <= 20, 'No browser capacity in the Desktop fixture');
+    return bg({ action: 'capacity', jobs: 1 });
+  }
+  if (task.action === 'chrome') {
+    const text = last.replaceAll('\\"', '"');
     task.target = /TARGET (chrome:[a-f0-9]{32})/.exec(text)?.[1];
     task.field = /\[([\w-]+)\] Edit "Note"/.exec(text)?.[1];
     task.button = /\[([\w-]+)\] Button "Save"/.exec(text)?.[1];
-    assert(task.target && task.field && task.button, last.slice(0, 450));
+    assert(task.target && task.field && task.button && text.includes('Waiting ' + marker), last.slice(0, 450));
     if (task.mode === 'idle') return;
     return bg({ action: 'set', target: task.target, ref: task.field, value: marker });
   }
-  if (step === 3) {
+  if (task.action === 'set') {
     assert.match(last, /VERIFIED set/);
     return bg({ action: 'invoke', target: task.target, ref: task.button });
   }
-  if (step === 4) {
+  if (task.action === 'invoke') {
     assert.match(last, /DELIVERED invoke/);
     return bg({ action: 'tree', target: task.target, query: 'Saved ' + marker, wait_ms: 5000 });
   }
-  if (step === 5) {
+  if (task.action === 'tree') {
     assert(last.includes('Heading') && last.includes('Saved ' + marker), last.slice(0, 450));
+    task.verified = true;
+    if (task.mode === 'second') return bg({ action: 'inspect', target: task.target, ref: task.field });
     return ['computer_indicator', { action: 'stop' }];
   }
+  if (task.action === 'inspect') {
+    assert(last.includes(marker) && last.includes('available'), last.slice(0, 450));
+    task.readBack = true;
+    return;
+  }
+  assert.equal(task.action, 'stop');
   assert.match(last, /STOPPED/);
 }
 
@@ -116,11 +126,15 @@ const provider = createServer(async (req, res) => {
     let raw = '';
     for await (const part of req) raw += part;
     const body = JSON.parse(raw);
-    if (task?.waiting && task.calls.length >= 2) await delay(500);
-    const pair = next(body);
+    const user = JSON.stringify(body.messages?.find(message => message.role === 'user') ?? {});
+    const task = [...tasks.values()].find(item => user.includes(item.marker));
+    if (task?.action === 'capacity') await delay(500);
+    const pair = next(body, task);
     const call = pair && { id: 'call_' + randomUUID(), type: 'function', function: { name: pair[0], arguments: JSON.stringify(pair[1]) } };
-    if (call) task.calls.push(pair[0]);
-    else if (body.tools?.length && task) task.done = true;
+    if (call) {
+      task.calls.push(pair[0]);
+      task.action = pair[1].action ?? pair[0];
+    } else if (body.tools?.length && task) task.done = true;
     const info = { id: 'chatcmpl-' + randomUUID(), model: 'local', created: 1700000000,
       usage: { prompt_tokens: 100, completion_tokens: 10, total_tokens: 110 } };
     if (!body.stream) {
@@ -165,27 +179,76 @@ async function until(check, label, limit = 30000) {
   throw Error('Timeout: ' + label);
 }
 
-async function run(mode) {
+async function begin(mode) {
   const session = await api('session', { title: 'Desktop fixture ' + mode, location: { directory: work },
     agent: 'build', model: { providerID: 'fixture', id: 'local' } });
   const path = 'session/' + session.id;
-  task = { mode, calls: [], decisions: 0, waiting: mode !== 'deny', probes: 0 };
-  await api(path + '/prompt', { text: 'Synthetic fixture ' + mode, delivery: 'queue' });
+  const marker = 'Note-' + randomUUID().slice(0, 8);
+  const task = { marker, mode, path, sessionID: session.id, calls: [], decisions: 0, probes: 0, visits: 0, submissions: 0 };
+  tasks.set(marker, task);
+  await api(path + '/prompt', { text: 'Synthetic fixture ' + marker, delivery: 'queue' });
+  return task;
+}
+
+async function advance(task, hold) {
+  const { mode, path } = task;
   await until(async () => {
     for (const prompt of await api(path + '/permission')) {
-      assert.equal(prompt.sessionID, session.id);
+      assert.equal(prompt.sessionID, task.sessionID);
       assert.equal(prompt.action, 'computer_background');
       assert.equal(prompt.action, task.calls.at(-1));
       assert(!JSON.stringify(prompt.metadata).includes('"_cu"'));
-      const decision = mode === 'deny' ? 'reject' : 'once';
+      if (hold && task.action === hold) return true;
+      const decision = mode === 'deny' || mode === 'deny-edit' && task.action === 'set' ? 'reject' : 'once';
+      if (decision === 'reject') task.done = true;
       await api(path + '/permission/' + prompt.id + '/reply', { decision });
       task.decisions++;
-      if (decision === 'reject') task.done = true;
     }
+    if (task.done && hold) throw Error(mode + ' ended before ' + hold);
     return task.done;
-  }, mode + ' tool journey', 55000);
-  assert.equal(task.decisions, mode === 'edit' ? 4 : 1);
+  }, mode + ' waiting for ' + (hold ?? 'end of turn'), 55000);
+}
+
+async function run(mode) {
+  const task = await begin(mode);
+  if (mode === 'deny-edit') {
+    await advance(task, 'set');
+    await delay(1200);
+    assert(indicatorIsUp() && task.target);
+    assert.equal(task.submissions, 0);
+  }
+  await advance(task);
   await until(clear, mode + ' target cleanup', 12000);
+  assert.equal(task.decisions, { deny: 1, 'deny-edit': 2, edit: 4, idle: 1 }[mode]);
+  assert.equal(task.visits, mode === 'deny' ? 0 : 1);
+  assert.equal(task.submissions, mode === 'edit' ? 1 : 0);
+  if (mode === 'edit') assert(task.verified);
+}
+
+async function runPair() {
+  const a = await begin('first');
+  await advance(a, 'set');
+  const owner = indicatorOwner();
+  const lease = task => new ControlLease(owner, ControlLease.sessionKey(owner, task.sessionID));
+  const active = task => indicatorIsUp() && indicatorOwner() === owner && lease(task).kind() === 'web' && lease(task).active();
+  const b = await begin('second');
+  await advance(b, 'set');
+  assert.notEqual(a.target, b.target);
+  assert.notEqual(a.field, b.field);
+  assert(active(a) && active(b));
+  pass('two Desktop chats hold distinct Chrome targets at the same time');
+  await Promise.all([advance(a, 'tree'), advance(b, 'tree')]);
+  assert(active(a) && active(b));
+  assert([a, b].every(task => task.visits === 1 && task.submissions === 1));
+  pass('both chats submitted their own local forms exactly once');
+  await Promise.all([advance(a), advance(b, 'inspect')]);
+  await until(() => !lease(a).active() && !lease(a).kind(), 'first chat release', 8000);
+  assert(a.verified && b.verified && active(b));
+  await advance(b);
+  assert(b.readBack);
+  pass('the second chat read its field after the first stopped');
+  await until(clear, 'both chats cleanup', 12000);
+  pass('idle cleanup removed both profiles and bindings');
 }
 
 try {
@@ -230,21 +293,22 @@ try {
     return server?.status.status === 'connected';
   }, 'MCP connection');
   pass('V2 ' + report.host + ': plugin active, MCP connected and both skills discovered');
-  await run('deny');
-  assert.equal(visits, 0);
-  pass('status without window access and rejected navigation without a page visit');
-  await run('edit');
-  assert.equal(visits, 1);
-  assert.equal(submissions, 1);
-  pass('approved edit, single button activation, asynchronous receipt and explicit stop');
-  await run('idle');
-  assert.equal(visits, 2);
-  assert.equal(submissions, 1);
-  pass('end of turn retired the forgotten browser and lease');
+  if (paired) {
+    await runPair();
+  } else {
+    await run('deny');
+    pass('status without window access and rejected navigation without a page visit');
+    await run('deny-edit');
+    pass('declining a pending edit closed the active browser without submitting');
+    await run('edit');
+    pass('approved edit, single button activation, asynchronous receipt and explicit stop');
+    await run('idle');
+    pass('end of turn retired the forgotten browser and lease');
+  }
   report.status = 'passed';
 } catch (error) {
   report.status = 'failed';
-  console.error('Calls', task?.calls, 'decisions', task?.decisions);
+  for (const task of tasks.values()) console.error(task.mode, task.calls, 'decisions', task.decisions);
   console.error(tail.replaceAll(env.OPENCODE_PASSWORD, '[redacted]'));
   console.error(error);
   process.exitCode = 1;
