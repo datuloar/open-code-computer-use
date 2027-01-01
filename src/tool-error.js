@@ -4,3 +4,5 @@ export class ToolError extends Error {
     this.name = 'ToolError';
   }
 }
+
+export class BrowserReviewError extends ToolError {}

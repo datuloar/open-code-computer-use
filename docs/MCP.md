@@ -253,6 +253,10 @@ A step that can only confirm delivery must come last unless
 you can check the result with `expect`. After an uncertain write, the worker requires
 an explicit `tree`, `capture` or `inspect` before it accepts another edit.
 
+Set `"compact":true` on `batch` for a count of completed and verified steps.
+An unconfirmed final action keeps its delivery message in `unverified`.
+In this mode every `inspect` step needs `expect`. Omit `compact` to read values.
+
 - `expect` compares the whole text of the same field or a different `check_ref`
   after a step. An empty string checks for an empty field. The response omits the
   actual text on both success and mismatch. A plain `inspect` returns the field.
@@ -435,7 +439,7 @@ disconnects. Without a key, the team stays inside one MCP process.
 
 1. The coordinator calls `background` with `{"action":"capacity","jobs":7}`.
    Assign up to `recommended` independent tasks, subject to the client's own limits.
-   If zero are available, wait. Capacity is an estimate. The client creates the agents.
+   At zero, [wait for capacity](#wait-for-capacity). The client creates the agents.
 2. Each worker calls `session` with `{"action":"open"}`. Keep the returned `session`
    private to that worker. Opening a session does not reserve a browser.
 3. Call `background` with `{"action":"edge","session":"TOKEN","url":"https://example.org/","resource":"draft-42"}`.
@@ -455,6 +459,70 @@ The first action in each browser has a visible three-second countdown by default
 Set `OPENCODE_CU_ANNOUNCE_SECONDS` to change it or `OPENCODE_CU_MAX_BROWSERS` to limit
 the team to 1–6 profiles. Idle team sessions expire after 60 seconds. Start a new session
 after expiry. Physical Esc applies to the group. Never resume on the user's behalf.
+
+### Wait for capacity
+
+Ask once with `{"action":"capacity","jobs":7,"min_slots":2,"wait_ms":6000}`.
+The server checks local capacity for up to six seconds. It returns `recommended`
+and `waited_ms` when at least two workers fit. The default minimum is one.
+Use `wait_ms` from 1 to 10,000 and `min_slots` from 1 to 6, up to `jobs`.
+Omit both for an immediate estimate. Windows window teams support the same
+wait. Add `"parallel":true` for parallel native windows in OpenCode.
+
+For a single browser job, `{"action":"capacity","resource":"draft-42","wait_ms":5000}`
+also checks that resource. Concurrent waiters share the estimate. Only opening
+a browser reserves a slot and resource. Use the same key on open.
+
+If load changes quickly, add `"wait_ms":5000` to `edge`, `chrome` or macOS
+`browser open`. This gives the server up to five seconds to find room before
+the countdown. It checks capacity again at launch. A timeout reports the last
+constraint. Cancellation leaves no pending launch or input. Without `wait_ms`
+a busy team refuses the start immediately.
+
+## Fill an isolated browser form
+
+Use `"compact":true` on open, `navigate` or `tree` when you only need refs,
+labels and state. A compact `tree` omits coordinates, the title and the repeated
+target header. Pagination and disabled or checked states stay visible.
+
+Use refs from the current page. Inspect any existing values you need to preserve.
+For example, to fill two ordinary text fields and check one exact enabled label,
+send the following to `background`. Replace the sample target and refs with yours.
+In a standalone team include your private `session`. On macOS `browser` uses the
+same fields without `target`.
+
+```json
+{
+  "action": "fill",
+  "target": "chrome:0123456789abcdef0123456789abcdef",
+  "fields": [
+    {"ref": "2-1-3a4fd82300be34b1", "value": "Forest"},
+    {"ref": "3-1-d27ac23fe110ac01", "value": "Blue"}
+  ],
+  "query": "Draft ready",
+  "wait_ms": 3000
+}
+```
+
+The server checks 1–8 distinct refs before editing, skips matching values,
+rechecks each write and reads all fields back. The optional `query` and `wait_ms`
+must appear together. They check that the label is present after the edits.
+`{"status":"verified","completed":2,"changed":1,"confirmed":true}` means one field
+already matched, one changed and both match now. Check submission separately.
+Pages can auto-save when fields change. Do not send secrets.
+
+If a field changes unexpectedly, the sequence stops. Earlier edits can remain.
+Inspect the page, refresh refs and plan the remaining work. Never replay the full
+request. Shared tabs and native apps do not accept `fill`.
+
+### When an action repeats
+
+In an isolated page or a parallel native Windows session, a third identical
+click or the next click after two identical two-button cycles can be blocked
+before input. The check uses page changes, control observations or frame IDs
+within that session. An external effect can occur without a visible change.
+Check the result and choose another route if needed. Typed characters, drags
+and strokes do not count as repeated clicks.
 
 ## Waiting for a browser control
 

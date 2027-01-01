@@ -60,7 +60,8 @@ export function webControls(input, share = null) {
     return { role: role(el), name: label(el), enabled: !disabled(el), left: Math.round(rect.left), top: Math.round(rect.top),
       width: Math.round(rect.width), height: Math.round(rect.height) };
   }
-  const signature = (el, info) => JSON.stringify([info, location.href, el.type, el.id, el.getAttribute('href'),
+  const bounds = info => [info.left, info.top, info.width, info.height].join(',');
+  const signature = (el, info) => JSON.stringify([info.role, info.name, info.enabled, location.href, el.type, el.id, el.getAttribute('href'),
     el.getAttribute('name'), el.getAttribute('formaction'), el.form?.action, el.type === 'password',
     share && route(el) ? [document.baseURI, el.getAttribute('onclick'), el.getAttribute('data-href'),
       el.getAttribute('target'), el.hasAttribute('download'), document.querySelector('base[target]')?.target] : null]);
@@ -71,7 +72,16 @@ export function webControls(input, share = null) {
   };
   const checked = el => el.matches('input[type=checkbox],input[type=radio]') ?
     (el.indeterminate ? 'mixed' : String(el.checked)) : el.getAttribute('aria-checked');
+  if (!share && action === 'checkFields') {
+    for (const [i, field] of input.fields.entries()) {
+      const result = webControls({ action: 'checkField', ref: field.ref, value: field.value, verify: input.verify });
+      if (result.error || input.verify && result.text !== 'UNCHANGED')
+        return fail('field ' + (i + 1) + ': ' + (result.error || 'value no longer matches'));
+    }
+    return { text: 'READY' };
+  }
   if (action === 'tree') {
+    const compact = !share && input.compact;
     const lines = [];
     const query = share ? '' : clean(input.query).toLowerCase();
     const offset = share ? 0 : input.offset ?? 0;
@@ -98,24 +108,25 @@ export function webControls(input, share = null) {
       let entry = state.byId.get(token);
       const old = fieldValue(el);
       const mark = checked(el);
-      if (!entry || entry.sig !== sig || entry.old !== old || entry.mark !== mark || entry.review) {
+      if (!entry || entry.sig !== sig || entry.box !== bounds(info) || entry.old !== old || entry.mark !== mark || entry.review) {
         if (entry) state.byId.delete(token);
         const bytes = crypto.getRandomValues(new Uint8Array(8));
         token = (lines.length + 1) + '-1-' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
         state.nodes.set(el, token);
         if (state.byId.size >= 480) state.byId.delete(state.byId.keys().next().value);
-        entry = { el, sig, old: old?.length > 2000 ? undefined : old, mark };
+        entry = { el, sig, box: bounds(info), old: old?.length > 2000 ? undefined : old, mark };
         state.byId.set(token, entry);
       }
-      lines.push('[' + token + '] ' + info.role + ' ' + JSON.stringify(info.name) + ' @' +
-        Math.round(info.left + info.width / 2) + ',' + Math.round(info.top + info.height / 2) + (info.enabled ? '' : ' disabled') +
+      const point = compact ? '' : ' @' + Math.round(info.left + info.width / 2) + ',' + Math.round(info.top + info.height / 2);
+      lines.push('[' + token + '] ' + info.role + ' ' + JSON.stringify(info.name) + point + (info.enabled ? '' : ' disabled') +
         (mark === 'true' ? ' checked' : mark === 'mixed' ? ' mixed' : mark === 'false' ? ' unchecked' : ''));
       if (share && lines.length === limit) break;
     }
     if (exact && !ready) return { pending: true };
     const next = more ? ', next offset=' + (offset + lines.length) :
       !share && elements.length > 3000 ? ', scan limited to 3000 candidates' : '';
-    return { text: 'TREE ' + clean(document.title) + ' (' + lines.length + ' controls, top frame' + next + ')\n' + lines.join('\n') };
+    const header = compact ? 'TREE ' + lines.length + next : 'TREE ' + clean(document.title) + ' (' + lines.length + ' controls, top frame' + next + ')';
+    return { text: header + '\n' + lines.join('\n') };
   }
   const isPoint = action === 'click' || action === 'drag';
   const entry = state.byId.get(ref);
@@ -128,7 +139,9 @@ export function webControls(input, share = null) {
   if (!el || hidden(el) || el.ownerDocument !== document || el.matches('iframe,frame,embed,object'))
     return fail('missing, foreign or stale browser control; read the tree again');
   const info = describe(el);
-  if (!isPoint && entry.sig !== signature(el, info)) return fail('stale browser ref; read the tree again');
+  const readback = !share && action === 'checkField' && input.verify;
+  if (!isPoint && (entry.sig !== signature(el, info) || !readback && entry.box !== bounds(info)))
+    return fail('stale browser ref; read the tree again');
   if (action === 'inspect') {
     const field = fieldValue(el);
     const secret = protectedField(el);
@@ -173,17 +186,20 @@ export function webControls(input, share = null) {
       return fail('clipboard and system commands are unavailable in shared tabs');
   }
   const delivered = text => share ? { text } : { text, box: [info.left, info.top, info.width, info.height] };
-  if (action === 'set' || action === 'append') {
+  if (action === 'set' || action === 'append' || !share && action === 'checkField') {
     const previous = fieldValue(el);
     if (!textBox(el) || previous === null || el.readOnly || previous !== entry.old || previous.length > 2000)
       return fail('field changed, read-only or unsupported; inspect it again');
     const next = action === 'append' ? previous + value : value;
     if (next.length > 2000 || (el.maxLength >= 0 && next.length > el.maxLength)) return fail('requested field value is too long');
+    if (!share && (action === 'checkField' || input.skipSame && next === previous))
+      return { text: next === previous ? 'UNCHANGED' : 'READY' };
     el.value = next;
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
     if (!el.isConnected || fieldValue(el) !== next) return fail('field may have changed; inspect it before retrying');
     entry.old = next;
+    if (!share && next !== previous) state.trail = [];
     return delivered('VERIFIED ' + action + ' ' + next.length + ' chars');
   }
   if (action === 'select' && value !== undefined) {
@@ -198,6 +214,24 @@ export function webControls(input, share = null) {
       return fail('list selection may have changed; inspect it before retrying');
     entry.old = value;
     return delivered('VERIFIED select');
+  }
+  if (!share && ['invoke', 'click', 'scroll', 'expand', 'collapse'].includes(action) && !el.matches('canvas')) {
+    const trail = state.trail ??= [];
+    const key = JSON.stringify([action, ref, input.frame, input.x, input.y, value, el.scrollTop, el.scrollLeft, scrollX, scrollY]);
+    if (trail.at(-1) === key && trail.at(-2) === key ||
+        trail.length === 4 && trail[0] === key && trail[2] === key && trail[1] === trail[3])
+      return { noProgress: true, error: 'No observed progress. Repeated action blocked before input. Inspect the result or choose another control.' };
+    if (!state.progress) {
+      state.progress = new MutationObserver(() => {
+        state.progress.disconnect();
+        state.progress = null;
+        state.trail = [];
+      });
+      state.progress.observe(document, { subtree: true, childList: true, characterData: true, attributes: true,
+        attributeFilter: ['aria-checked', 'aria-expanded', 'aria-selected', 'aria-disabled', 'disabled', 'hidden', 'open', 'class', 'style'] });
+    }
+    if (trail.length === 4) trail.shift();
+    trail.push(key);
   }
   if (action === 'scroll') {
     el.scrollBy(0, Math.max(el.clientHeight > innerHeight ? innerHeight : el.clientHeight, 1) * (value === 'down' ? 1 : -1));

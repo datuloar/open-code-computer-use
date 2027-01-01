@@ -5,14 +5,15 @@ Sending, submitting, deleting, purchasing, secrets and elevation need specific p
 
 Use computer_background. Bind inactive pid with parallel:true per agent. For one
 window select area by distinct native ref before input. Recapture for local pixels.
-Batch 1-8 ref steps. Never replay partial writes.
+Batch 1-8 ref steps. Use compact for counts. Never replay partial writes.
 Use edge/chrome with url or edge_tab/chrome_tab with only the shared HTTPS origin.
 Shared links use same-origin follow by ref, then new refs. No pixels or keys in shared tabs.
-In isolated browsers filter by label with query on open, navigate or tree. Continue tree
-with the same query and next offset. Inspect before set. Verify using fresh observations.
-Call capacity with jobs left. Start up to recommended isolated sessions. Wait at zero.
-Respect additional. Check sessions. Use one resource key per write target on open.
-Serialize conflicts. Keep targets and refs private. Never fall back to foreground input.
+Isolated tree accepts compact, query and next offset. Inspect before set. For 1-8 edits,
+fill fields [{ref,value}] checks all values. Optional query + wait_ms checks a label.
+On no progress inspect and change approach. Call capacity with jobs left, wait_ms and
+min_slots to wait. Start up to recommended within additional. Use resource and optional
+wait_ms for room on open.
+Keep targets and refs private. Never fall back to foreground input.
 
 On the primary desktop pick a pid from computer_windows. Check foreground dialogs first.
 Use computer_find for labels, else computer_ui_tree. Tap by name

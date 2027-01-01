@@ -81,6 +81,12 @@ async function exercise({ windows, fixture, pass, report, folder, real, shared, 
         else if (routed) await hooks['tool.execute.after']({ sessionID, tool, args });
       }
     }
+    if (clients.length === 1) {
+      const { text } = await call('background', { action: 'capacity', jobs: 2, min_slots: 2, wait_ms: 10000,
+        ...(routed && { parallel: true }) });
+      assert.equal(JSON.parse(text).recommended, 2);
+      pass('wait for two available native workers before binding');
+    }
     const { text } = await call('background', { action: 'bind', pid: app.pid, window: app.title, depth: real ? 10 : 6,
       label: real && shared ? (i ? 'Volume' : 'Archive') : (i ? 'Sea' : 'Forest'), color: i ? '#81C6FF' : '#84E8AB' });
     const target = /^TARGET (\S+)/.exec(text)?.[1];
@@ -172,6 +178,15 @@ async function exercise({ windows, fixture, pass, report, folder, real, shared, 
     await b.set('unreviewed', /prior action may have run/);
     await b.bg('capture');
     pass('three-point strokes, pixel comparison and mandatory review before further input');
+    const initial = await windows[0].send('surface');
+    for (let i = 0; i < 3; i++) {
+      const frame = (await a.bg('capture')).text.split(' ')[1];
+      await a.bg('click', { frame, x: initial.x, y: initial.y }, i === 2 ? /No observed progress/ : undefined);
+    }
+    const { counts } = await windows[0].send('surface');
+    assert.equal(counts[0] - initial.counts[0], 2);
+    assert.equal(counts[2] - initial.counts[2], 2);
+    pass('block the third click on unchanged pixels before mouse down');
     await a.stop();
     assert.equal(files().filter(f => f.endsWith('.ready')).length, 1);
     await b.set('Completed');

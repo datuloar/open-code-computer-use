@@ -24,14 +24,15 @@ export function browserUrl(input) {
 
 const fields = {
   sessions: [],
-  capacity: ['jobs'],
-  edge: ['url', 'resource', 'query'],
-  chrome: ['url', 'resource', 'query'],
+  capacity: ['jobs', 'wait_ms', 'min_slots', 'resource'],
+  edge: ['url', 'resource', 'query', 'compact', 'wait_ms'],
+  chrome: ['url', 'resource', 'query', 'compact', 'wait_ms'],
   edge_tab: ['url'],
   chrome_tab: ['url'],
-  navigate: ['target', 'url', 'query'],
+  navigate: ['target', 'url', 'query', 'compact'],
   bind: ['pid', 'window', 'depth'],
-  tree: ['target', 'depth', 'query', 'offset', 'wait_ms'],
+  tree: ['target', 'depth', 'query', 'offset', 'wait_ms', 'compact'],
+  fill: ['target', 'fields', 'query', 'wait_ms'],
   capture: ['target'],
   inspect: ['target', 'ref'],
   invoke: ['target', 'ref'],
@@ -47,11 +48,33 @@ const fields = {
   click: ['target', 'frame', 'x', 'y'],
   drag: ['target', 'frame', 'x', 'y', 'to_x', 'to_y'],
 };
-const numbers = { pid: [1, 2147483647], jobs: [0, 2147483647], depth: [1, 20], offset: [0, 2999], wait_ms: [1, 10000],
+const numbers = { pid: [1, 2147483647], jobs: [0, 2147483647], min_slots: [1, 6], depth: [1, 20], offset: [0, 2999], wait_ms: [1, 10000],
   x: [0, 32767], y: [0, 32767], to_x: [0, 32767], to_y: [0, 32767] };
 const keys = ['Enter', 'Tab', 'Space', 'Escape', 'PageUp', 'PageDown', 'End', 'Home', 'Left', 'Up', 'Right', 'Down'];
 export const backgroundActions = Object.keys(fields);
 export const backgroundWrites = (action) => !reads.has(action);
+export const browserOptions = {
+  compact: { type: 'boolean' },
+  min_slots: { type: 'integer', minimum: 1, maximum: 6 },
+  fields: { type: 'array', minItems: 1, maxItems: 8, items: {
+    type: 'object', additionalProperties: false, required: ['ref', 'value'],
+    properties: { ref: { type: 'string' }, value: { type: 'string', maxLength: 2000 } },
+  } },
+};
+
+export function checkFields(items) {
+  if (!Array.isArray(items) || !items.length || items.length > 8) throw new ToolError('fill needs 1-8 fields');
+  const seen = new Set();
+  for (const item of items) {
+    if (!item || typeof item !== 'object' || Array.isArray(item) || Object.keys(item).length !== 2 ||
+        !Object.hasOwn(item, 'value') || !Object.hasOwn(item, 'ref') ||
+        typeof item.value !== 'string' || item.value.length > 2000 || item.value.includes('\0'))
+      throw new ToolError('each field needs ref and value up to 2000 characters without NUL');
+    checkReference(item.ref);
+    if (seen.has(item.ref)) throw new ToolError('use a distinct ref for each field');
+    seen.add(item.ref);
+  }
+}
 
 export function checkTarget(target) {
   if (isBrowserTarget(target)) return target;
@@ -83,15 +106,28 @@ export function parseBackground([action, ...args]) {
   }
   for (const name of fields[action]) {
     if (action === 'select' && name === 'value') continue;
-    if (!['window', 'depth', 'resource', 'query', 'offset', 'jobs', 'wait_ms'].includes(name) && !Object.hasOwn(input, name))
+    if (!['window', 'depth', 'resource', 'query', 'offset', 'jobs', 'wait_ms', 'min_slots', 'compact'].includes(name) && !Object.hasOwn(input, name))
       throw new ToolError(action + ' requires ' + name);
   }
   if (input.target) checkTarget(input.target);
-  if (input.wait_ms !== undefined && (!input.query || input.offset !== undefined || input.depth !== undefined))
+  if (input.compact !== undefined && !['true', 'false'].includes(input.compact)) throw new ToolError('compact must be boolean');
+  if (action === 'fill') {
+    let items;
+    try { items = JSON.parse(input.fields); } catch { throw new ToolError('fill needs a fields array'); }
+    checkFields(items);
+    if (Boolean(input.query) !== Boolean(input.wait_ms)) throw new ToolError('fill confirmation needs both query and wait_ms');
+  }
+  if (action === 'capacity') {
+    if (input.min_slots && !input.wait_ms) throw new ToolError('min_slots requires wait_ms');
+    if (input.wait_ms && Number(input.jobs) < Number(input.min_slots ?? 1))
+      throw new ToolError('jobs must cover the requested slots');
+    if (input.resource && (Number(input.jobs) > 1 || Number(input.min_slots) > 1))
+      throw new ToolError('one resource supports one worker');
+  } else if (input.wait_ms !== undefined && !isBrowserStart(action) && (!input.query || input.offset !== undefined || input.depth !== undefined))
     throw new ToolError('wait_ms requires a label query without offset or depth');
-  if ((input.query !== undefined || input.offset !== undefined) && input.target &&
+  if ((action === 'fill' || input.query !== undefined || input.offset !== undefined || input.compact !== undefined) && input.target &&
       (!isBrowserTarget(input.target) || input.target.includes('_tab:')))
-    throw new ToolError('query and offset require an isolated browser');
+    throw new ToolError('fill, compact, query and offset require an isolated browser');
   if (input.query?.length > 100 || input.query?.includes('\0'))
     throw new ToolError('query must fit 100 characters without NUL');
   if (input.resource && !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(input.resource))
@@ -117,6 +153,11 @@ export function parseBackground([action, ...args]) {
 }
 
 export function backgroundCli({ action, ...args }) {
+  if (args.fields !== undefined) {
+    checkFields(args.fields);
+    args.fields = JSON.stringify(args.fields);
+  }
+  if (args.compact !== undefined && typeof args.compact !== 'boolean') throw new ToolError('compact must be boolean');
   const argv = [action, ...Object.entries(args).flatMap(([name, value]) => ['--' + name.replaceAll('_', '-'), String(value)])];
   parseBackground(argv);
   return ['background', ...argv];

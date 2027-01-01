@@ -25,8 +25,8 @@ const actions = [
 ];
 let step = 0;
 if (browser && !shared && restricted) {
-  actions[0] = ['computer_background', { action: 'capacity', jobs: 1 }];
-  actions[1] = ['computer_background', { action: 'sessions' }];
+  actions[0] = ['computer_background', { action: 'sessions' }];
+  actions[1] = ['computer_background', { action: 'capacity', jobs: 1, wait_ms: 10000 }];
 }
 let originalTarget;
 let owner = '';
@@ -60,9 +60,11 @@ const server = createServer(async (request, response) => {
         && schema('background')?.action.enum.includes('chrome') && system.includes('computer_background')
         && ['edge_tab', 'chrome_tab'].every(name => schema('background').action.enum.includes(name) && system.includes(name)));
       if (restricted) {
-        if (browser && !shared && step === 1) {
-          assert(schema('background').jobs && system.includes('recommended'));
-          assert(JSON.stringify(input.messages.filter(message => message.role === 'tool').at(-1)).includes('recommended'));
+        if (browser && !shared && step === 2) {
+          assert(schema('background').jobs && schema('background').min_slots && system.includes('recommended'));
+          const answer = JSON.stringify(input.messages.filter(message => message.role === 'tool').at(-1)).replaceAll('\\"', '"');
+          assert.match(answer, /"recommended"\s*:\s*1/);
+          assert.match(answer, /"waited_ms"/);
         }
         const catalog = input.tools.map((tool) => tool.function?.name).filter((name) => name?.startsWith('computer_')).sort();
         assert.deepEqual(catalog, ['computer_background', 'computer_indicator', 'computer_windows']);
@@ -82,6 +84,8 @@ const server = createServer(async (request, response) => {
         && system.includes('Inspect and operate Windows apps, browser UI');
       guidance.setupSkill ||= system.includes('opencode-computer-use-setup') && system.includes('Install, update or troubleshoot');
       if (step === 3 && (browser || !restricted)) {
+        const reply = JSON.stringify(input.messages.filter(message => message.role === 'tool').at(-1));
+        assert.doesNotMatch(reply, /no browser capacity/);
         owner = indicatorOwner();
         assert.match(owner, /^opencode:/);
         assert.ok(existsSync(join(tmpdir(), 'opencode-cu.ready')), 'countdown must finish before the next tool');
@@ -138,13 +142,13 @@ const server = createServer(async (request, response) => {
     }
   } catch (error) {
     serverError = error;
-    response.writeHead(500, { 'Content-Type': 'application/json' });
+    response.writeHead(400, { 'Content-Type': 'application/json' });
     response.end(JSON.stringify({ error: { message: error.message } }));
   }
 });
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
 const port = server.address().port;
-if (browser) actions[2] = ['computer_background', { action: 'edge', url: 'http://127.0.0.1:' + port + '/check', query: 'Local note' }];
+if (browser) actions[2] = ['computer_background', { action: 'edge', url: 'http://127.0.0.1:' + port + '/check', query: 'Local note', wait_ms: 10000 }];
 const tab = shared ? tabFixture('edge') : null;
 let page;
 if (tab) {

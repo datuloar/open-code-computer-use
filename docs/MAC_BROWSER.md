@@ -20,6 +20,12 @@ Use read to obtain the current title, origin and path, visible article paragraph
 
 ## Browser actions
 
+Use `compact:true` for shorter trees. [Fill up to eight fields](MCP.md#fill-an-isolated-browser-form)
+with `browser` in the same session. Omit `target` and read the receipt from `text`.
+Use [capacity with wait_ms](MCP.md#wait-for-capacity) to wait for free browser slots.
+On `open`, `wait_ms` allows time for capacity before the countdown. The browser
+checks CPU and memory again after the countdown.
+
 Use capacity with jobs to plan batches. Use sessions to check the number of active browsers. An optional resource key on open reserves a logical job within this MCP server until close. For checkboxes use toggle, for radios or lists select, for details expand or collapse. Use append, invoke, key and scroll on supported controls. Refresh the tree after changes.
 
 Capture returns a PNG and frame token. Click takes either ref or frame, x, y. Drag takes frame, x, y, toX, toY. Use 1280×800 browser pixels and recapture if page pixels change. Preview is local and best effort. Explicit capture sends the PNG through MCP. Neither feature transcribes audio.

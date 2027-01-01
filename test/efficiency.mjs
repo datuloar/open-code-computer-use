@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { openPair } from './pair-client.mjs';
 import { brokerIsUp, humanStopSeconds, indicatorIsUp, root } from '../src/backend.js';
 import { publishedTools } from '../src/mcp.js';
+import { DEFAULT_ANNOUNCE_SECONDS } from '../src/settings.js';
 
 assert.equal(process.platform, 'win32');
 assert(!indicatorIsUp() && !brokerIsUp() && !Number.isFinite(humanStopSeconds()), 'finish the existing session first');
@@ -33,7 +34,11 @@ const controls = Array.from({ length: 159 }, (_, i) => {
 }).join('');
 const http = createServer((req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end('<!doctype html><title>Project index</title><style>button{width:125px;height:26px}</style>' + controls);
+  if (req.url === '/form') return res.end('<!doctype html><title>Form</title><input aria-label="Project"><input aria-label="Task">' +
+    '<input aria-label="Owner"><h2>Draft</h2><script>document.oninput=()=>{if([...document.querySelectorAll("input")].every(e=>e.value))' +
+    'document.querySelector("h2").textContent="Draft ready"}</script>');
+  res.end('<!doctype html><title>Project index</title><style>button{width:125px;height:26px}</style>' + controls +
+    '<output>0</output><script>const count=document.querySelector("output");document.querySelector("button").onclick=()=>count.value++</script>');
 });
 await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
 const url = 'http://127.0.0.1:' + http.address().port + '/';
@@ -59,14 +64,18 @@ const measure = async (label, action) => {
 };
 try {
   const started = performance.now();
-  const open = observe('open', await call(browser, { url, ...(filtered && { query: 'Project note' }) }));
+  const open = observe('open', await call(browser, { url, wait_ms: 10000, ...(filtered && { query: 'Project note' }) }));
   report.startupMs = Math.round(performance.now() - started);
-  assert(report.startupMs >= 5000 && indicatorIsUp());
+  assert(report.startupMs >= DEFAULT_ANNOUNCE_SECONDS * 1000 && indicatorIsUp());
   const target = /^TARGET (\S+)/.exec(open)?.[1];
   const ref = /\[([^\]]+)\] Edit "Project note"/.exec(open)?.[1];
   assert(target && ref, 'missing project note in first observation');
   const step = (action, extra) => call(action, { target, ...extra });
   const first = observe('tree', await measure('tree', () => step('tree')));
+  const short = observe('compactTree', await step('tree', { compact: true }));
+  assert(!short.includes(target) && Buffer.byteLength(short) < Buffer.byteLength(first));
+  const refs = text => [...text.matchAll(/^\[([^\]]+)\]/gm)].map(match => match[1]);
+  assert.deepEqual(refs(short), refs(first));
   report.firstRows = first.split('\n').filter(line => line.startsWith('[')).length;
   assert(!first.includes('Archive note'));
   const invoke = /\[([^\]]+)\] Button "Open project 001"/.exec(first)?.[1];
@@ -109,6 +118,27 @@ try {
   await measure('capture', () => step('capture'));
   assert.equal(images.length, report.samples + 1);
   report.imageBytes = images.at(-1);
+  const form = async () => {
+    const tree = await step('navigate', { url: url + 'form' });
+    const fields = [...tree.matchAll(/^\[([^\]]+)\] Edit /gm)].map(([_, ref], i) => ({ ref, value: ['Oak', 'Review', 'Ada'][i] }));
+    assert.equal(fields.length, 3);
+    return fields;
+  };
+  const confirmation = { query: 'Draft ready', wait_ms: 2000 };
+  const fields = await form();
+  const replies = [];
+  for (const field of fields) replies.push(await step('set', field));
+  replies.push(await step('tree', confirmation));
+  for (const { ref, value } of fields) {
+    const text = await step('inspect', { ref });
+    assert.equal(JSON.parse(text.split('\n')[0]).value, value);
+    replies.push(text);
+  }
+  const receipt = await step('fill', { fields: await form(), ...confirmation });
+  assert.deepEqual(JSON.parse(receipt.split('\n')[0]), { status: 'verified', completed: 3, changed: 3, confirmed: true });
+  report.form = { separateCalls: replies.length, separateBytes: replies.reduce((n, text) => n + Buffer.byteLength(text), 0),
+    fillCalls: 1, fillBytes: Buffer.byteLength(receipt) };
+  assert(report.form.fillBytes < report.form.separateBytes);
   observe('stop', await call('stop'));
   assert(!indicatorIsUp() && !Number.isFinite(humanStopSeconds()));
   writeFileSync(join(folder, 'samples.json'), JSON.stringify(samples));

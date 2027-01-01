@@ -70,8 +70,10 @@ in two rounds. Timing can vary across sites. The estimate assumes comparable job
 lengths and a queue that can assign another page to each worker. Count writes to the
 same resource as one serial job. Reuse an existing session for related pages.
 
-Omit `jobs` to see capacity alone. With no available slots, wait and check again.
-Only starting a browser reserves its slot. Handle refusals and recheck after a batch.
+Omit `jobs` to see capacity alone. To [wait for two workers](MCP.md#wait-for-capacity)
+use `{"action":"capacity","jobs":2,"wait_ms":5000,"min_slots":2}`.
+Only starting a browser reserves its slot. On `edge` or `chrome`, `wait_ms` also
+allows time for a slot to open before the countdown. Recheck after each batch.
 The host's own delegation and model limits still apply.
 
 The server checks logical processors, recent CPU use, free memory and pending launches.
@@ -277,7 +279,9 @@ labels, an incomplete scan, navigation, cancellation and timeout stop the wait.
 The wait sends no input. It cannot confirm that a control is uncovered. After
 changing a checkbox or radio button, use `inspect` or a fresh tree before changing it again.
 
-When you know a label, add `query` to `edge`, `chrome`, `navigate` or `tree`.
+Use `compact:true` for refs without coordinates. [Fill ordinary text fields](MCP.md#fill-an-isolated-browser-form)
+with one call and check the returned counts. When you know a label, add `query`
+to `edge`, `chrome`, `navigate` or `tree`.
 For example, use the following request with the target returned on open.
 
 ```json

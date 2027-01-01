@@ -53,12 +53,29 @@ const html = [
   '.then(entries=>document.getElementById("permissions").textContent=entries.map(e=>e.state).join(" "));',
   '</script>',
 ].join('');
+const form = [
+  '<!doctype html><meta charset="utf-8"><title>Form check</title>',
+  '<input id="one" aria-label="First"><input id="two" aria-label="Second"><textarea id="three" aria-label="Third"></textarea>',
+  '<input type="password" aria-label="Password"><h2 id="statusLine">Waiting</h2>',
+  '<button id="left">Left</button><button id="right">Right</button><button id="advance">Progress</button>',
+  '<button id="count">Show counts</button><script>',
+  'let clicks=0, edits=0, progress=0;',
+  'one.oninput=two.oninput=three.oninput=e=>{',
+  'edits++;if(one.value==="race")two.value="peer";',
+  'if(one.value==="shift")two.style.transform="translateX(10px)";',
+  'if(e.target===two&&two.value==="🐳")two.style.transform="translateY(-1px)";',
+  'if(e.target===three&&three.value==="rewrite")one.value="replaced";',
+  'if(e.target===three&&three.value==="done")setTimeout(()=>statusLine.textContent="Draft ready",80);};',
+  'left.onclick=right.onclick=()=>clicks++;',
+  'advance.onclick=()=>statusLine.textContent="Progress "+(++progress);',
+  'count.onclick=()=>statusLine.textContent="Counts "+clicks+" "+edits;</script>',
+].join('');
 let slow;
 const startedSlow = new Promise(resolve => { slow = resolve; });
 const http = createServer((request, response) => {
   if (request.url === '/slow') { slow(); return; }
   response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-  response.end(html);
+  response.end(request.url === '/form' ? form : html);
 });
 await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
 const url = 'http://127.0.0.1:' + http.address().port + '/';
@@ -93,7 +110,7 @@ try {
   await tool('background', { action: app, url: 'file:///test' }, /HTTP/);
   assert(!indicatorIsUp());
   const start = Date.now();
-  const { text } = await tool('background', { action: app, url });
+  const { text } = await tool('background', { action: app, url, wait_ms: 10000 });
   const target = /^TARGET (\S+)/.exec(text)?.[1];
   assert(target?.startsWith(app + ':'), text);
   assert.equal(remaining().length, 1);
@@ -163,6 +180,51 @@ try {
   await bg('navigate', { url: url + 'next' });
   await bg('inspect', { ref: note }, /stale/);
   pass('verify toggle, preserve a concurrent edit and invalidate previous document refs');
+  const opened = (await bg('navigate', { url: url + 'form', compact: true })).text;
+  assert(opened.startsWith('TARGET ' + target) && !opened.includes(' @'));
+  let compact = (await bg('tree', { compact: true })).text;
+  assert(!compact.includes(target) && compact.length < (await tree()).length);
+  const ref = name => row(compact, name).ref;
+  const fields = ['First', 'Second', 'Third'].map((name, i) => ({ ref: ref(name), value: ['  α ', '🐳', 'done'][i] }));
+  const fill = (fields, extra, refusal) => bg('fill', { fields, ...extra }, refusal);
+  await fill([fields[0], { ref: ref('Password'), value: 'blocked' }], {}, /field 2.*protected/);
+  assert.equal((await inspect(ref('First'))).value, '');
+  const receipt = (await fill(fields, { query: 'Draft ready', wait_ms: 2000 })).text;
+  assert.deepEqual(JSON.parse(receipt), { status: 'verified', completed: 3, changed: 3, confirmed: true });
+  await fill(fields, {}, /field 2.*stale/);
+  compact = await tree();
+  fields[1].ref = ref('Second');
+  assert.equal(JSON.parse((await fill(fields)).text).changed, 0);
+  for (const field of fields) assert.equal((await inspect(field.ref)).value, field.value);
+  const invoke = (name, refusal) => bg('invoke', { ref: ref(name) }, refusal);
+  await invoke('Show counts');
+  assert.match(await tree(), /Counts 0 3/);
+  pass('preflight all fields, verify Unicode once and return compact results without values');
+  await fill([{ ...fields[0], value: 'race' }, fields[1], { ...fields[2], value: 'blocked' }], {}, /step 2.*1\/3.*Do not replay/);
+  await fill(fields, {}, /Prior fill/);
+  compact = await tree();
+  assert.equal((await inspect(ref('Second'))).value, 'peer');
+  assert.equal((await inspect(fields[2].ref)).value, 'done');
+  await fill([fields[0], { ...fields[2], value: 'rewrite' }], {}, /confirmation.*field 1/);
+  assert.equal((await inspect(fields[0].ref)).value, 'replaced');
+  await fill([fields[0]], { query: 'Never here', wait_ms: 250 }, /confirmation.*1\/1.*timed out/);
+  assert.equal((await inspect(fields[0].ref)).value, fields[0].value);
+  pass('preserve a concurrent edit and stop on partial, reverted or unconfirmed fills');
+  for (const label of ['Left', 'Left']) { await invoke(label); await tree(); }
+  await invoke('Left', /No observed progress/);
+  await invoke('Show counts');
+  assert.match(await tree(), /Counts 2 7/);
+  for (const label of ['Left', 'Right', 'Left', 'Right']) await invoke(label);
+  await invoke('Left', /No observed progress/);
+  await invoke('Show counts');
+  assert.match(await tree(), /Counts 6 7/);
+  for (let i = 0; i < 4; i++) await invoke('Progress');
+  assert.match(await tree(), /Progress 4/);
+  pass('stop repeated and alternating no-op clicks, allow repeated clicks with progress');
+  await fill([{ ref: ref('First'), value: 'shift' }, { ref: ref('Second'), value: 'blocked' }], {}, /step 2.*stale/);
+  compact = await tree();
+  assert.equal((await inspect(ref('Second'))).value, 'peer');
+  pass('verify a moved field by identity but require fresh geometry for another write');
   await tool('indicator', { action: 'stop' });
   await sleep(350);
   assert(!indicatorIsUp() && !indicatorMode());

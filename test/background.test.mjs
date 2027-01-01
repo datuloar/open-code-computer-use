@@ -202,6 +202,7 @@ test('background actions share gating between CLI, OpenCode and MCP', () => {
     const url = 'https://example.org/';
     const args = { sessions: {}, capacity: {}, edge: { url }, chrome: { url }, edge_tab: { url }, chrome_tab: { url }, navigate: { target: 'edge:' + 'a'.repeat(32), url },
       bind: { pid: 56 }, tree: { target }, capture: { target }, key: { ...input, value: 'Home' },
+      fill: { target: 'chrome:' + 'b'.repeat(32), fields: [{ ref, value: '' }] },
       follow: { target: 'chrome_tab:' + 'b'.repeat(32), ref },
       set: { ...input, value: '' }, append: { ...input, value: ' -Quiet \n' }, scroll: { ...input, value: 'down' },
       click: { target, frame, x: 0, y: 1 }, drag: { target, frame, x: 0, y: 1, to_x: 3, to_y: 4 } }[action] || input;

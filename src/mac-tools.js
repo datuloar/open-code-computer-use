@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { MacTab } from './mac-tabs.js';
-import { isTabStart } from './background.js';
+import { backgroundCli, browserOptions, checkFields, isTabStart } from './background.js';
 import { browserLimit } from './browser-capacity.js';
 
 const str={type:'string'}, num={type:'integer',minimum:0};
@@ -13,19 +13,24 @@ function tool(name,description,actions,extra={}){
     properties:{action:{type:'string',enum:actions},session:str,...extra}}};
 }
 const browserFields={
-  open:['url','engine','query','resource'],chrome_tab:['url'],edge_tab:['url'],
-  navigate:['url','query'],tree:['query','offset','wait_ms'],read:[],inspect:['ref'],capture:[],see:['question'],
+  open:['url','engine','query','resource','compact','wait_ms'],chrome_tab:['url'],edge_tab:['url'],
+  navigate:['url','query','compact'],tree:['query','offset','wait_ms','compact'],read:[],inspect:['ref'],capture:[],see:['question'],
+  fill:['fields','query','wait_ms'],
   click:['ref'],drag:['frame','x','y','toX','toY'],invoke:['ref'],follow:['ref'],
   toggle:['ref'],expand:['ref'],collapse:['ref'],select:['ref','value'],
   scroll:['ref','value'],key:['ref','value'],set:['ref','value'],append:['ref','value'],
-  capacity:['jobs'],sessions:[],close:[]
+  capacity:['jobs','wait_ms','min_slots','resource'],sessions:[],close:[]
 };
 const resources=new Set();
+export async function browserCapacity(input,signal){
+  const {macCapacity}=await import('./mac-browser.js');
+  return macCapacity(input.jobs,input,signal,key=>resources.has(key));
+}
 export const extraTools=[
   tool('session','Open an isolated session. Pass returned session to subsequent calls. Close to release resources.',['open','close']),
   tool('vision','model_test checks local vision using synthetic digits only. Other window operations require a bound inactive target. list returns window IDs. capture returns PNG and one-use frame. ocr reads one window. see asks a local model about a bound inactive window using question.',['status','model_test','list','capture','ocr','see'],{target:str,window:num,question:{...str,maxLength:2000}}),
   tool('input','Experimental. Use target + fresh capture frame, PNG pixel x,y and toX,toY for drag. Only one visible app window. Verify effect separately.',['status','click','drag','key'],{target:str,frame:str,x:num,y:num,toX:num,toY:num,key:{enum:['Up','Down','Left','Right','Space','Tab','Enter','Escape','PageUp','PageDown','Home','End'],type:'string'}}),
-  tool('browser','Open disposable Chromium with url, optional engine and resource. chrome_tab/edge_tab require an explicitly shared origin. tree for refs, read for article, capture for PNG, see with question for local vision on a disposable page only. click with ref or frame+x+y. drag adds toX,toY. Close when done.',Object.keys(browserFields),{url:str,ref:str,value:str,query:str,question:{...str,maxLength:2000},offset:num,wait_ms:{type:'integer',minimum:1,maximum:10000},frame:str,x:num,y:num,toX:num,toY:num,engine:{type:'string',enum:['auto','chrome','edge','chromium']},resource:str,jobs:num}),
+  tool('browser','Open disposable Chromium with url, optional engine, resource and wait_ms for room. chrome_tab/edge_tab require an explicitly shared origin. tree for refs, read for article, capture for PNG, see with question for local vision on a disposable page only. Isolated tree accepts compact. fill checks fields [{ref,value}], optional query + wait_ms. capacity accepts jobs, wait_ms, min_slots or resource. click with ref or frame+x+y. drag adds toX,toY. Close when done.',Object.keys(browserFields),{url:str,ref:str,value:str,query:str,question:{...str,maxLength:2000},offset:num,wait_ms:{type:'integer',minimum:1,maximum:10000},frame:str,x:num,y:num,toX:num,toY:num,engine:{type:'string',enum:['auto','chrome','edge','chromium']},resource:str,jobs:num,...browserOptions}),
 ];
 const browsers=new Set();
 const busy=new Set();
@@ -56,16 +61,24 @@ export function validate(name,a){
     session:{open:[],close:[]}
   }[name];
   if(!schema.properties.action.enum.includes(a.action))throw Error('Invalid action');
-  if(a.wait_ms!==undefined && (!Number.isInteger(a.wait_ms)||a.wait_ms<1||a.wait_ms>10000||
+  if(a.action==='capacity'){
+    const {session,...input}=a;
+    backgroundCli(input);
+  }
+  if(a.action==='fill' && (a.query===undefined)!==(a.wait_ms===undefined))throw Error('Use query and wait_ms together');
+  if(a.action==='open' && a.wait_ms!==undefined && (!Number.isInteger(a.wait_ms)||a.wait_ms<1||a.wait_ms>10000))
+    throw Error('Use wait_ms from 1 to 10000');
+  if(!['capacity','open'].includes(a.action) && a.wait_ms!==undefined && (!Number.isInteger(a.wait_ms)||a.wait_ms<1||a.wait_ms>10000||
       typeof a.query!=='string'||!a.query.trim()||a.query.length>100||a.offset!==undefined))
     throw Error('A label wait requires query and wait_ms from 1 to 10000 without offset');
   const allowed=name==='browser'&&a.action==='click'&&!Object.hasOwn(a,'ref')?['frame','x','y']:fields[a.action];
-  for(const field of allowed)if(!['query','offset','wait_ms','engine','resource','jobs'].includes(field)&&!(a.action==='select'&&field==='value')&&!Object.hasOwn(a,field))throw Error('Missing '+field);
+  for(const field of allowed)if(!['query','offset','wait_ms','engine','resource','jobs','compact','min_slots'].includes(field)&&!(a.action==='select'&&field==='value')&&!Object.hasOwn(a,field))throw Error('Missing '+field);
   for(const [k,v] of Object.entries(a)){
     if(!['action','session',...allowed].includes(k))throw Error('Unexpected '+k);
     if(k==='question' && (typeof v!=='string'||!v.trim()||v.length>2000))throw Error('Invalid question');
     const p=Object.hasOwn(schema.properties,k)&&schema.properties[k];
-    if(!p || (p.type==='integer'?(!Number.isSafeInteger(v)||v<0):typeof v!=='string') || (p.enum&&!p.enum.includes(v)))throw Error('Unsupported parameter: '+k);
+    if(k==='fields'){checkFields(v);continue}
+    if(!p || (p.type==='integer'?(!Number.isSafeInteger(v)||v<0):typeof v!==p.type) || (p.enum&&!p.enum.includes(v)))throw Error('Unsupported parameter: '+k);
   }
 }
 export function boundWindows(binding,windows){
@@ -90,15 +103,17 @@ export function features(approve,check,slot=()=>undefined){
     const {action,session,...args}=a;
     if(name==='browser'){
       if(action==='close'){await close();return {closed:true}}
-      if(action==='capacity'){
-        const {macCapacity}=await import('./mac-browser.js');
-        return macCapacity(a.jobs);
-      }
+      if(action==='capacity')return browserCapacity(a,signal);
       if(action==='sessions')return {active:browsers.size,limit:browserLimit(),current:!!browser,agents:browserAgents()};
       const opening=action==='open'||isTabStart(action);
       if(opening){
         if(browser)throw Error('Close current browser first');
         const {MacBrowser}=await import('./mac-browser.js');
+        if(a.wait_ms!==undefined){
+          await browserCapacity({jobs:1,wait_ms:a.wait_ms,resource:a.resource},signal);
+          signal.throwIfAborted();
+          delete args.wait_ms;
+        }
         if(browsers.size>=browserLimit())throw Error('Browser capacity reached');
         if(a.resource!==undefined){
           if(!/^[a-zA-Z0-9._:-]{1,100}$/.test(a.resource))throw Error('Invalid resource key');
@@ -111,7 +126,8 @@ export function features(approve,check,slot=()=>undefined){
         browsers.add(browser);
       }
       if(!browser)throw Error('Open browser first');
-      if(a.wait_ms!==undefined && browser instanceof MacTab)throw Error('Label waits require an isolated browser');
+      if(browser instanceof MacTab && (a.wait_ms!==undefined || a.compact!==undefined || action==='fill'))
+        throw Error('Label waits, compact and fill require an isolated browser');
       let indicatorPID;
       try{
         if(browser instanceof MacTab){
@@ -217,5 +233,5 @@ export function features(approve,check,slot=()=>undefined){
       return result;
     });
   }
-  return {run,close};
+  return {run,close,get canReview(){return !!browser?.started&&!browser.closed}};
 }

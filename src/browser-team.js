@@ -21,15 +21,15 @@ const tool = (name, description, choices, extra = {}) => ({
 });
 const tools = [
   tool('session', 'Open a private browser session per worker. Reuse its token. Close releases that session.', ['open', 'close']),
-  tool('background', 'Isolated browsers only. Check capacity with jobs. Start edge or chrome with url and optional resource lock. Reuse session and target. Read fresh refs with tree. sessions lists progress.', actions, browser),
+  tool('background', 'Isolated browsers. capacity + jobs, optional wait_ms and min_slots or resource. Start edge or chrome with url, optional resource lock and wait_ms for capacity. Reuse session and target. tree supports compact. fill fields [{ref,value}] checks 1-8 edits, optional query + wait_ms to confirm. sessions lists progress.', actions, browser),
   tool('indicator', 'Stop only your browser and retire its session. Omit session only for the default browser.', ['stop']),
 ];
 const windowTools = [
   tool('session', 'Open a private session for one window. Pass its token on every call.', ['open', 'close']),
   { name: 'windows', description: 'List visible windows and process IDs.', inputSchema: { type: 'object', additionalProperties: false, required: [], properties: {} } },
   tool('background', windowHelp,
-    windowActions.filter(action => !['chrome', 'edge', 'edge_tab', 'chrome_tab', 'navigate', 'follow'].includes(action)),
-    { ...Object.fromEntries(Object.entries(fields).filter(([key]) => !['url', 'resource', 'query', 'offset', 'wait_ms', 'parallel'].includes(key))), ...windowFields }),
+    windowActions.filter(action => !['chrome', 'edge', 'edge_tab', 'chrome_tab', 'navigate', 'follow', 'fill'].includes(action)),
+    { ...Object.fromEntries(Object.entries(fields).filter(([key]) => !['url', 'resource', 'query', 'offset', 'fields', 'parallel'].includes(key))), ...windowFields }),
   tool('indicator', 'Stop only your window session.', ['stop']),
 ];
 const text = value => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }] });
@@ -45,10 +45,7 @@ function windowsDriver() {
   const pool = new BrowserPool(owner);
   return {
     ready: pool.budget.firstSample,
-    async capacity(jobs) {
-      await pool.budget.firstSample;
-      return pool.capacity(false, jobs);
-    },
+    capacity: (jobs, input, signal) => pool.plan(input, signal),
     status: () => pool.status(),
     open() {
       const lease = ControlLease.create(owner, 'web');
@@ -67,10 +64,10 @@ function windowsDriver() {
 
 async function macDriver() {
   const { session } = await import('./macos.js');
-  const { macCapacity } = await import('./mac-browser.js');
+  const { browserCapacity } = await import('./mac-tools.js');
   const { browserAgents, checkHumanStop } = await import('./mac-indicator.js');
   return {
-    capacity: jobs => { checkHumanStop(); return macCapacity(jobs); },
+    capacity: (jobs, input, signal) => { checkHumanStop(); return browserCapacity(input, signal); },
     status: () => ({ agents: browserAgents() }),
     open() {
       const worker = session();
@@ -166,7 +163,7 @@ export function teamConnection(driver) {
       return text({ stopped: true });
     }
     if (driver.native) windowPlan(args); else backgroundCli(args);
-    if (action === 'capacity') return text(await driver.capacity(args.jobs));
+    if (action === 'capacity') return text(await driver.capacity(args.jobs, args, controller.signal));
     if (action === 'sessions') return text(driver.status());
     if (!driver.native && !start && !/^(edge|chrome):[a-f0-9]{32}$/.test(args.target)) throw Error('Use an isolated browser target');
     if (!worker && start) worker = allocate(undefined);
@@ -177,7 +174,7 @@ export function teamConnection(driver) {
     refresh(worker);
     try {
       if (start) {
-        await driver.ready;
+        if (args.wait_ms === undefined) await driver.ready;
         controller.signal.throwIfAborted();
         worker.client = driver.open();
       }

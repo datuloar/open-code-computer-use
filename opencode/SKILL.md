@@ -17,19 +17,19 @@ Windows Desktop V2 has computer_status. Bind per chat.
 
 For inactive windows use parallel:true on capacity, sessions and bind. Use label and
 color (#RRGGBB). To share a window, select area by distinct native ref before input.
-Recapture for area-local pixels. Batch 1-8 ref steps. Copy/paste use private text.
+Recapture area-local pixels. Batch 1-8 ref steps, compact for counts. Copy/paste are private.
 Never replay a partial batch.
 
 Use `computer_background`. Bind inactive pid, edge/chrome with url for a fresh browser or
 edge_tab/chrome_tab with only the user-shared HTTPS origin as url. Reuse target and refs.
 For shared links (JS, _blank) use same-origin follow, then new refs. No raw URLs or pixels.
-Isolated browsers accept query on open, navigate and tree. Page with next offset.
-For one exact label use tree, query and wait_ms (1-10000), no offset or depth.
-Inspect values and recheck toggles or radios before changing again.
+Isolated tree supports compact, query and next offset. Use fill with fields [{ref,value}]
+for 1-8 verified edits. Add query and wait_ms (1-10000) on tree or fill for one exact
+enabled label. Recheck toggles. If repeats stop, inspect and change approach.
 Use fresh frames and local points only for authorized captures. Verify and stop.
 Never fall back to foreground. The desktop tools below apply only in Both mode.
-Call capacity with jobs left. Start up to recommended isolated sessions within additional.
-Reuse browsers for related pages. Use one resource key per write target. Keep targets private.
+Call capacity with jobs left. Use wait_ms with min_slots or on open to wait for room. Start up to recommended
+within additional. Reuse sessions. Lock each resource on open. Keep targets private.
 Stop ends your browser. Physical ESC stops all.
 
 ## Choose the smallest observation

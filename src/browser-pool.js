@@ -5,7 +5,7 @@ import {
   requestIndicatorStop, requireIndicator, sleep, temp,
 } from './backend.js';
 import { BrowserSession } from './browser-session.js';
-import { BrowserCapacity, labels } from './browser-capacity.js';
+import { BrowserCapacity, capacityFor, labels } from './browser-capacity.js';
 import { parseAnnounceSeconds } from './settings.js';
 import { ToolError } from './tool-error.js';
 
@@ -37,11 +37,12 @@ export class BrowserPool {
   constructor(owner) {
     this.owner = owner;
     this.slots = new Map();
+    this.waiting = new Map();
     this.budget = new BrowserCapacity();
   }
 
   get active() {
-    return Boolean(this.slots.size || this.stopping);
+    return Boolean(this.slots.size || this.waiting.size || this.stopping);
   }
 
   capacity(exclusive = false, jobs) {
@@ -49,6 +50,14 @@ export class BrowserPool {
       this.stopping ? 'stopping' : exclusive || indicatorIsUp() && (indicatorOwner() !== this.owner ||
         indicatorMode() !== 'background ' + this.group) ? 'exclusive' : '';
     return this.budget.measure(this.slots, reason, jobs);
+  }
+
+  async plan(input, signal, exclusive = () => false) {
+    return capacityFor(this, input, signal, async (jobs, watch) => {
+      await this.budget.firstSample;
+      watch?.throwIfAborted();
+      return this.capacity(exclusive(), jobs);
+    }, key => [...this.slots.values()].some(slot => slot.resource === key));
   }
 
   status() {
@@ -129,6 +138,24 @@ export class BrowserPool {
     if (Number.isFinite(humanStopSeconds())) throw new ToolError('Physical ESC stopped input. Ask the user before continuing.');
     if (process.env.OPENCODE_CU_FIXTURE_PID) throw new ToolError('a browser is outside the desktop test fixture');
     const start = ['edge', 'chrome'].includes(input.action);
+    if (start && (this.waiting.has(lease.id) || this.slots.has(lease.id)))
+      throw new ToolError('wait for the previous browser to stop');
+    if (start && input.wait_ms !== undefined) {
+      const { wait_ms, ...open } = input;
+      const check = () => {
+        signal.throwIfAborted();
+        if (this.waiting.get(lease.id) !== lease) throw new ToolError('browser start cancelled');
+        lease.require('web');
+      };
+      this.waiting.set(lease.id, lease);
+      try {
+        await this.plan({ jobs: 1, resource: open.resource, wait_ms }, signal, check);
+        check();
+        input = open;
+      } finally {
+        if (this.waiting.get(lease.id) === lease) this.waiting.delete(lease.id);
+      }
+    }
     const slot = start ? this.reserve(lease, input.action, input.resource) : this.slots.get(lease.id);
     if (!slot || !start && input.target !== slot.session.target)
       throw new ToolError('target does not belong to this session');
@@ -163,6 +190,7 @@ export class BrowserPool {
   }
 
   async stop(lease) {
+    this.waiting.delete(lease.id);
     const slot = this.slots.get(lease.id);
     if (slot) await slot.session.close();
     else lease.revoke();
@@ -198,6 +226,7 @@ export class BrowserPool {
   }
 
   async closeAll() {
+    this.waiting.clear();
     this.budget.close();
     await Promise.allSettled([...this.slots.values()].map(slot => slot.session.close()));
     await this.stopping;

@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { backgroundSchema, browserAlias, restrictTools } from './mac-compat.js';
 import { activePID, foregroundTools, foreground, validateForeground } from './mac-foreground.js';
 import { ControlLease } from './control-lease.js';
+import { BrowserReviewError } from './tool-error.js';
 import { features, extraTools, exclusive, validate } from './mac-tools.js';
 import { spawn, spawnSync } from 'node:child_process';
 import { indicator, checkHumanStop } from './mac-indicator.js';
@@ -236,16 +237,22 @@ export function session(lease){
       return result;
     });
   }
-  return {stop,close,get browserActive(){return Boolean(browserTarget && gate.key)},get request(){return active?.id},async execute(id,name,a){
+  async function cancel(){
+    if(!active?.monitoring)return stop();
+    active.cancelled=true;
+    active.controller.abort(Error('Capacity wait cancelled'));
+  }
+  return {stop,close,cancel,get browserActive(){return Boolean(browserTarget && gate.key)},get request(){return active?.id},async execute(id,name,a){
     if(active||closed)throw Error('Session unavailable');
-    active={id,controller:new AbortController()};
+    active={id,controller:new AbortController(),monitoring:['browser','background'].includes(name)&&a?.action==='capacity'};
     try{
       const result=await run(name,a,active);
       if(active.cancelled)throw Error('Cancelled. An action may have completed. Inspect before retrying.');
       return result;
     }catch(error){
       const stale=name==='browser'&&['stale browser ref; read the tree again','stale browser frame; capture the page again'].includes(error.message);
-      if(gate.key&&!stale)await stop();
+      const review=error instanceof BrowserReviewError&&gate.key==='browser:0'&&extra.canReview&&!active.cancelled;
+      if(gate.key&&!stale&&!active.monitoring&&!review)await stop();
       if(active.failure)throw Error(active.failure);
       throw error;
     }finally{active=undefined}
@@ -277,7 +284,7 @@ export function serve(){
     let req;
     try{req=JSON.parse(line)}catch{return}
     const {id,method,params={}}=req??{};
-    if(method==='notifications/cancelled'&&params?.requestId!=null)for(const s of sessions.values())if(s.request===params.requestId)s.stop().catch(()=>{});
+    if(method==='notifications/cancelled'&&params?.requestId!=null)for(const s of sessions.values())if(s.request===params.requestId)s.cancel().catch(()=>{});
     if(id===undefined)return;
     if(method==='initialize')return send(id,{protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'computer',version}});
     if(method==='ping')return send(id,{});

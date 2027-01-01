@@ -27,7 +27,10 @@ async function nextAction(input) {
   const name = user.match(/PAIR-(edge|chrome)/)?.[1];
   assert(name, 'missing local session name');
   const results = input.messages.filter(message => message.role === 'tool').map(message => JSON.stringify(message.content));
-  if (!results.length) return ['computer_background', { action: name, url: origin + '/' + name }];
+  if (!results.length) return ['computer_background', { action: 'capacity', jobs: 1, wait_ms: 10000 }];
+  const capacity = results.shift().replaceAll('\\"', '"');
+  assert.match(capacity, /"recommended"\s*:\s*1/);
+  if (!results.length) return ['computer_background', { action: name, url: origin + '/' + name, wait_ms: 10000 }];
   const first = results[0];
   const target = /TARGET ((?:edge|chrome):[0-9a-f]{32})/.exec(first)?.[1];
   const ref = /\[(\d+-1-[a-f0-9]{16})\] Edit /.exec(first)?.[1];

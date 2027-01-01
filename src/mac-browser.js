@@ -6,18 +6,22 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { BrowserSession } from './browser-session.js';
 import { ChromiumPipe } from './chromium-pipe.js';
-import { BrowserCapacity, browserBudget, browserLimit } from './browser-capacity.js';
+import { BrowserCapacity, browserBudget, browserLimit, capacityFor } from './browser-capacity.js';
 import { MacPreview } from './mac-preview.js';
 import { browserUrl, backgroundCli } from './background.js';
 
 const slots = new Map();
 
-export async function macCapacity(jobs) {
+export async function macCapacity(jobs, options = {}, signal, held) {
   if (jobs !== undefined && (!Number.isInteger(jobs) || jobs < 0 || jobs > 2147483647)) throw Error('Invalid jobs');
   const capacity = new BrowserCapacity();
   try {
-    await capacity.firstSample;
-    return macBudget(capacity, jobs);
+    return await capacityFor(slots, options, signal, async (_, watch) => {
+      await capacity.firstSample;
+      watch?.throwIfAborted();
+      checkHumanStop();
+      return macBudget(capacity, jobs);
+    }, held);
   } finally { capacity.close(); }
 }
 
@@ -135,14 +139,16 @@ async function readPage(session,signal) {
 }
 
 // Match the Windows field limits and frame/ref rules before any input.
-export function browserTask({action,url,ref,value,query,offset,wait_ms,frame,x,y,toX,toY}, target) {
+export function browserTask({action,url,ref,value,query,offset,wait_ms,frame,x,y,toX,toY,fields,compact}, target) {
   const opening = action === 'open';
   if (action === 'open') action = 'navigate';
   if (action === 'click' && ref !== undefined) action = 'invoke';
-  if (!['navigate','tree','inspect','capture','click','drag','set','append','toggle',
+  if (!['navigate','tree','inspect','capture','click','drag','set','append','toggle','fill',
         'select','invoke','expand','collapse','scroll','key'].includes(action))
     throw Error('Unknown browser action');
   const task = {action};
+  if (fields !== undefined) task.fields = fields;
+  if (compact !== undefined) task.compact = compact;
   if (wait_ms !== undefined) {
     if (!Number.isInteger(wait_ms)) throw Error('Invalid wait_ms');
     task.wait_ms = wait_ms;
@@ -198,7 +204,7 @@ export class MacBrowser {
     this.signal?.throwIfAborted();
   }
 
-  async run({action,url,ref,value,signal,query,offset,wait_ms,engine,frame,x,y,toX,toY}) {
+  async run({action,url,ref,value,signal,query,offset,wait_ms,engine,frame,x,y,toX,toY,fields,compact}) {
     if (this.busy) throw Error('Browser busy');
     this.busy = true;
     this.signal = signal;
@@ -211,7 +217,7 @@ export class MacBrowser {
         return await readPage(this.session,signal);
       }
       if (action !== 'open' && !this.started) throw Error('Open a browser first');
-      const task = browserTask({action,url,ref,value,query,offset,wait_ms,frame,x,y,toX,toY}, this.session?.target);
+      const task = browserTask({action,url,ref,value,query,offset,wait_ms,frame,x,y,toX,toY,fields,compact}, this.session?.target);
       if (action === 'open') await this.start(signal, engine);
       const result = await this.session.run(task,signal);
       this.check();

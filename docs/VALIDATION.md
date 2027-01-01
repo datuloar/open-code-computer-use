@@ -10,7 +10,10 @@ tool list and [request a window count](MCP.md#first-check).
 
 On macOS, [build the helpers](MCP.md#macos) and run `node src/mac-setup.js self-test`
 for MCP, offline OCR and Unicode. CI also builds and removes the OpenCode menu app in a
-temporary home. The [team test](MAC_TEAM.md) uses synthetic sessions. Interactive
+temporary home. Run `node test/mac-browser.mjs` with Chrome, Edge or Chromium in
+`/Applications`. It uses a disposable headless profile and a local page to check
+capacity, field verification, repeated clicks, stale refs and cancellation.
+The [team test](MAC_TEAM.md) uses synthetic sessions. Interactive
 permissions, indicators and physical Esc require a logged-in desktop.
 
 ### Standalone browser teams
@@ -19,8 +22,9 @@ On an unlocked desktop with Chrome and Edge, run `node test/standalone-team.mjs`
 and then `node test/standalone-team.mjs --separate`. The second test uses two
 independent stdio connections and a temporary key. Both use local pages that reply
 only after both browsers connect. They check the default countdown, distinct profiles,
-resource conflicts, cross-session rejection, cancellation, independent edits and
-disconnect cleanup. Run the tests separately from other desktop checks.
+resource conflicts, cross-session rejection, independent form fills and disconnect
+cleanup. The second test also cancels a waiting launch while both slots are full.
+Run the tests separately from other desktop checks.
 
 ## Windows checks
 
@@ -45,6 +49,11 @@ node test/opencode-smoke.mjs --background-only
 node test/opencode-smoke.mjs --background-only --browser
 ```
 
+The Edge and Chrome desktop checks use a local form. They count actual input events,
+check for stale or protected fields and verify that a partial fill stops. A counter
+confirms that repeated clicks without progress stop before dispatch. Clicks that
+change the page continue.
+
 Static and unit checks do not inject input. The desktop suite uses only its dedicated fixture
 and preserves a report with numeric timings and the tested source fingerprint. The smoke test
 uses an isolated OpenCode configuration and a loopback model fixture. A live model task requires
@@ -65,7 +74,7 @@ node test/opencode-desktop.mjs $desktopCli --pair
 Both runs use temporary settings, a loopback model and local pages. The first
 checks status, denial before navigation, denial during an edit, a single submission
 and cleanup on idle. The second keeps two Chrome profiles active at once. Each chat
-submits its own form once. The second reads its field after the first stops.
+uses `fill` and submits its own form once. The second reads its field after the first stops.
 The test checks that both profiles and session bindings are released.
 
 The `--windows --desktop` runs exercise the V2 router and MCP processes with
@@ -81,7 +90,8 @@ is active leave focus, clipboard and pointer unchanged. The same assertions appl
 
 Run each `--windows` check separately. The first uses two `--window-team` clients.
 The second routes the same task through OpenCode session hooks. Both draw in two
-fixture windows while a third window holds focus.
+fixture windows while a third window holds focus. The fixture counts mouse events
+to verify that the third click on unchanged pixels never reaches the control.
 
 Add `--shared` to either window check to [share one window](MCP.md#share-one-window).
 Two workers edit separate fields, then draw on separate controls. The test checks
@@ -150,7 +160,10 @@ The fixture serves 160 controls on loopback. It checks a filtered open, paging, 
 control, a field edit and exact readback. It times one cold start, then records the median
 and range of 11 calls per operation after one warm-up. To use Chromium's own composition
 policy, set `OPENCODE_CU_COMPOSITING=browser` in the test process. Compare with `software`.
-The profile is disposable. The test uses no external model.
+The profile is disposable. The test uses no external model. The `form` section
+compares three writes, a label check and three readbacks with one `fill` on a
+fresh copy of the same form. It counts calls and UTF-8 reply text after navigation,
+including the control reminder. Token counts and billing depend on the client and model.
 
 The printed temp directory contains `report.json` and, on success, synthetic text in
 `samples.json`. Count each string separately with the same tokenizer. For a known-field task

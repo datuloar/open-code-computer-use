@@ -29,14 +29,15 @@ const url = 'http://127.0.0.1:' + http.address().port + '/job-';
 const client = await openPair({ limit: 6, preview: 'off' });
 const capacity = async () => JSON.parse(await client.call('coordinator', 'capacity'));
 try {
-  report.capacity = await capacity();
+  report.capacity = JSON.parse(await client.call('coordinator', 'capacity', { jobs: report.jobs, min_slots: 2, wait_ms: 10000 }));
   console.log('Initial capacity', report.capacity);
-  const count = report.capacity.additional;
+  const count = report.capacity.recommended;
+  assert(count <= report.capacity.additional);
   assert(count >= 2, 'at least two available browsers required to compare throughput');
   const ids = Array.from({ length: count }, (_, i) => 'session-' + i);
   const started = Date.now();
   const pages = await Promise.all(ids.map((id, i) => client.call(id, i % 2 ? 'chrome' : 'edge',
-    { resource: 'slot-' + i, url: url + i })));
+    { resource: 'slot-' + i, url: url + i, wait_ms: 10000 })));
   report.startupMs = Date.now() - started;
   assert(report.startupMs >= 3000 && pages.every((page, i) => page.includes('TREE job-' + i + ' ')));
   assert.equal(new Set(pages.map(text => /Agent ([A-F]) \|/.exec(text)[1])).size, count);

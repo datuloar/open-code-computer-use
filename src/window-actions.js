@@ -17,7 +17,7 @@ export const windowFields = {
   expect: stepFields.expect, check_ref: string,
 };
 export const windowActions = [...backgroundActions, ...extras];
-export const windowHelp = 'Bind inactive pid with optional label and #RRGGBB color. Before writing, area selects one native child by ref or frame+x+y. Use different children to share a window. Capture again for area-local coordinates. Batch 1-8 ref steps. expect checks field text. copy/paste are private. stroke uses x y pairs.';
+export const windowHelp = 'Bind inactive pid with optional label and #RRGGBB color. Before writing, area selects one native child by ref or frame+x+y. Use different children to share a window. Capture again for area-local coordinates. Batch 1-8 ref steps, compact for counts. expect checks field text. copy/paste are private. stroke uses x y pairs. capacity accepts jobs, wait_ms and min_slots.';
 
 function exactKeys(input, keys) {
   if (!input || typeof input !== 'object' || Array.isArray(input) ||
@@ -76,9 +76,13 @@ export function windowPlan(input) {
     return [input];
   }
   if (action === 'batch') {
-    exactKeys(rest, ['steps']);
+    exactKeys(rest, ['steps', 'compact']);
+    if (rest.compact !== undefined && typeof rest.compact !== 'boolean') throw Error('compact must be boolean');
     if (!Array.isArray(rest.steps) || rest.steps.length < 1 || rest.steps.length > 8) throw Error('Expected 1-8 steps');
-    return rest.steps.map(step => parseStep(step, target));
+    const steps = rest.steps.map(step => parseStep(step, target));
+    if (rest.compact && steps.some(step => step.action === 'inspect' && step.expect === undefined))
+      throw Error('Compact inspect requires expect. Omit compact to read values.');
+    return steps;
   }
   if (action === 'stroke') {
     exactKeys(rest, ['frame', 'value']);
@@ -150,6 +154,26 @@ const fingerprint = text => createHash('sha256').update(text, 'utf16le').digest(
 const split = text => Array.from(text);
 
 export class WindowReview {
+  trail = [];
+
+  record(input, output) {
+    if (['bind', 'tree', 'inspect'].includes(input.action)) this.view = fingerprint(output);
+    if (input.action === 'capture') this.view = output.split(' ', 2)[1];
+  }
+
+  guard({ action, ref, frame, x, y, value }) {
+    if (!['click', 'invoke', 'scroll', 'expand', 'collapse'].includes(action)) {
+      this.trail.length = 0;
+      return;
+    }
+    const key = JSON.stringify([action, ref, frame ?? this.view, x, y, value]);
+    const t = this.trail;
+    if (t.at(-1) === key && t.at(-2) === key || t.length === 4 && t[0] === key && t[2] === key && t[1] === t[3])
+      throw Error('No observed progress. Repeated action blocked before input. Inspect the result or choose another control.');
+    if (t.length === 4) t.shift();
+    t.push(key);
+  }
+
   check(action) {
     if (this.pending && !['tree', 'capture', 'inspect'].includes(action))
       throw Error('A prior action may have run. Read tree, inspect or capture before another edit.');
@@ -214,7 +238,7 @@ export class WindowEditor {
   }
 }
 
-export async function executeWindowPlan(steps, editor, dispatch, check, batch) {
+export async function executeWindowPlan(steps, editor, dispatch, check, batch, compact = false) {
   const results = [];
   for (const [index, step] of steps.entries()) {
     const { expect, check_ref, ...params } = step;
@@ -246,5 +270,9 @@ export async function executeWindowPlan(steps, editor, dispatch, check, batch) {
         ' prior steps completed. Inspect before retrying. ' + error.message);
     }
   }
-  return JSON.stringify({ completed: results.length, results });
+  const completed = results.length;
+  if (!compact) return JSON.stringify({ completed, results });
+  const last = results.at(-1);
+  return JSON.stringify(last.startsWith('VERIFIED ') ? { completed, verified: completed } :
+    { completed, verified: completed - 1, unverified: last });
 }

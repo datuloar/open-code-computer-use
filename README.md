@@ -196,6 +196,11 @@ Know the field name? Add `"query":"Project note"` to the opening request. This f
 labels before the agent sees the list. Use `inspect` on a returned ref to read its value.
 For long lists, repeat `tree` with the same filter and the returned `offset`.
 
+Use `"compact":true` for a shorter control list. [Fill up to eight text fields](docs/MCP.md#fill-an-isolated-browser-form)
+in one call and get a count of verified edits. If a page changes during the call,
+inspect it before continuing. Repeated clicks without visible progress can stop
+before the next click reaches the page.
+
 The isolated browser has no existing logins. Clipboard permissions and downloads are denied.
 Chromium windows bound by PID remain read-only. See [browser calls and limitations](docs/BACKGROUND.md#isolated-chrome-and-edge).
 
@@ -214,6 +219,7 @@ In OpenCode on Windows, a single
 bar shows agent labels, countdowns and actions. Use `computer_background` with
 `{"action":"capacity","jobs":7}` before delegating seven independent jobs. Use
 `recommended` for the number of new sessions and `{"action":"sessions"}` for progress.
+[Wait for available slots](docs/MCP.md#wait-for-capacity) with `wait_ms` and `min_slots`.
 Reserve a resource key for each write job. Stop closes your own browser.
 Physical ESC stops all of them. [Setup and examples](docs/BACKGROUND.md#parallel-browsers)
 

@@ -92,7 +92,7 @@ try {
     console.log('Open the live viewer in your browser', url);
     await sleep(6000);
   }
-  const pages = await both((id, side) => client.call(id, id, { url: url + side }));
+  const pages = await both((id, side) => client.call(id, id, { url: url + side, wait_ms: 10000 }));
   const targets = pages.map(text => /^TARGET (\S+)/.exec(text)[1]);
   record.labels = pages.map(text => /Agent ([AB]) \|/.exec(text)[1]);
   assert.equal(new Set(record.labels).size, 2);

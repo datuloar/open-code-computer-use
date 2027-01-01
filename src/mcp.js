@@ -19,7 +19,7 @@ import {
   useHost,
 } from './backend.js';
 import { controlArgs, controlRole, findCommand, requireCommandAccess, touchPairArgs } from './commands.js';
-import { backgroundActions, backgroundCli, backgroundImage, backgroundWrites, isBrowserStart, isBrowserTarget, isTabStart, parseBackground } from './background.js';
+import { backgroundActions, backgroundCli, backgroundImage, backgroundWrites, browserOptions, isBrowserStart, isBrowserTarget, isTabStart, parseBackground } from './background.js';
 import { BrowserSession } from './browser-session.js';
 import { windowDriver } from './window-team.js';
 import { windowActions, windowFields, windowHelp } from './window-actions.js';
@@ -60,7 +60,7 @@ async function stopOwnedIndicator() {
 const INSTRUCTIONS =
   'For concurrent work use background bind with pid, edge/chrome with url for a temporary browser or edge_tab/chrome_tab with the exact HTTPS origin of a user-shared tab. Use follow with a same-origin hyperlink ref, keep the target and use the fresh refs. Never fall back to foreground input. ' +
   'For visible Windows turns use one full MCP client per worker. Start indicator with agent A-F, reobserve, tap or click, verify and stop before the next worker starts. ' +
-  'Windows desktop control. Use physical screen pixels. Read first. ui_tree/find list controls, ' +
+  'Use physical screen pixels. Window matches part of a title. Read first. ui_tree/find list controls, ' +
   'read_text is OCR; see gives local visual answers as text even to non-vision models. Act with tap ' +
   '(by name) or click (by point), then read again to verify. Input tools start the on-screen ' +
   'indicator by themselves. Call indicator with action="stop" after each desktop interaction, ' +
@@ -75,7 +75,7 @@ const region = {
 };
 
 const target = {
-  window: { type: 'string', description: 'Title substring' },
+  window: { type: 'string' },
   pid: { type: 'integer' },
 };
 
@@ -128,14 +128,14 @@ function controlCli(action, args) {
 export const TOOLS = [
   {
     name: 'background',
-    description: 'Bind inactive pid. edge/chrome + url + optional resource lock. Filter labels with query, page with offset. For isolated tree use query + wait_ms for one exact enabled label. Shared tab follow by ref. capacity + jobs sizes teams.' + (native ? ' For parallel bind: ' + windowHelp : ''),
+    description: 'Bind inactive pid. edge/chrome + url, optional resource and wait_ms for capacity. Isolated tree accepts compact, query, offset. fill verifies fields [{ref,value}]. Exact label on tree/fill uses query + wait_ms. Shared follow by ref.' + (pool ? ' capacity + jobs, wait_ms for min_slots or resource.' : '') + (native ? ' ' + windowHelp : ''),
     inputSchema: schema({
       action: { type: 'string', enum: native ? windowActions : backgroundActions }, ...target, target: { type: 'string' },
       ...(native ? { parallel: { type: 'boolean' }, ...windowFields } : {}),
       url: { type: 'string', maxLength: 4096 }, resource: { type: 'string' },
       jobs: { type: 'integer', minimum: 0, maximum: 2147483647 },
       query: { type: 'string', maxLength: 100 }, offset: { type: 'integer', minimum: 0, maximum: 2999 },
-      wait_ms: { type: 'integer', minimum: 1, maximum: 10000 },
+      wait_ms: { type: 'integer', minimum: 1, maximum: 10000 }, ...browserOptions,
       ref: { type: 'string' }, value: { type: 'string', maxLength: 2000 }, depth: { type: 'integer', minimum: 1, maximum: 20 },
       frame: { type: 'string' }, ...point, to_x: { type: 'integer' }, to_y: { type: 'integer' },
     }, ['action']),
@@ -144,24 +144,24 @@ export const TOOLS = [
   },
   {
     name: 'see',
-    description: 'Ask local vision about a region.',
+    description: 'Ask local vision about a crop.',
     inputSchema: schema({ question: { type: 'string', maxLength: 2000 }, ...region }, ['question']),
     cli: (args) => ['see', args.question, ...regionArgs(args, '--region')],
   },
   {
     name: 'ui_tree',
-    description: 'UIA controls and points. Use numbered for refs.',
+    description: 'UIA controls. Set numbered for refs.',
     inputSchema: schema({
       ...target,
       numbered: { type: 'boolean' },
-      depth: { type: 'integer', minimum: 1, maximum: 20, description: 'tree depth, default 6; web pages need 10-14' },
+      depth: { type: 'integer', minimum: 1, maximum: 20, description: 'Default 6, web 10-14' },
     }),
     cli: (args) => ['tree', ...targetArgs(args), ...(args.depth ? ['--depth', round(args.depth, 'depth')] : []),
       ...(args.numbered ? ['--numbered'] : [])],
   },
   {
     name: 'find',
-    description: 'Find by name/id. Use details for one control value and state.',
+    description: 'Find by name/id. details adds value and state.',
     inputSchema: schema({ text: { type: 'string' }, ...target, ...role, details: { type: 'boolean' },
       max_chars: { type: 'integer', minimum: 1, maximum: 2000 } }, ['text']),
     cli: (args) => {
@@ -179,26 +179,26 @@ export const TOOLS = [
   },
   {
     name: 'highlight',
-    description: 'Highlight a control by text or ref without input.',
+    description: 'Show text or ref without input.',
     inputSchema: schema(control),
     cli: (args) => controlCli('highlight', args),
   },
   {
     name: 'read_text',
     description: 'Cropped Windows OCR with points.',
-    inputSchema: schema({ ...region, lang: { type: 'string', description: 'en-US, ru, ...; default user language' } }),
+    inputSchema: schema({ ...region, lang: { type: 'string', description: 'UI language, e.g. en-US' } }),
     cli: (args) => ['read', ...regionArgs(args, '--region'), ...(args.lang ? ['--lang', String(args.lang)] : [])],
   },
   {
     name: 'screenshot',
-    description: 'Return a PNG and path. Prefer a small screen region.',
+    description: 'PNG and path. Prefer small crops.',
     inputSchema: schema(region),
     image: true,
     cli: (args) => ['shot', ...regionArgs(args, '--region')],
   },
   {
     name: 'click',
-    description: 'Click fresh coordinates. Prefer tap by name.',
+    description: 'Click fresh pixels. Prefer tap.',
     inputSchema: schema(
       { ...point, ...pin, button: { type: 'string', enum: ['left', 'right', 'middle', 'double', 'triple'] } },
       ['x', 'y'],
@@ -225,7 +225,7 @@ export const TOOLS = [
   },
   {
     name: 'touch_pair',
-    description: 'Two foreground strokes: "target frame x y x y ..." (2-32 local points). One canvas needs the same frame and boxes 12px apart. Verify both.',
+    description: 'Two foreground strokes "target frame x y x y ..." (2-32 points). Same canvas requires one frame and 12px gap. Verify both.',
     inputSchema: schema({ a: { type: 'string' }, b: { type: 'string' } }, ['a', 'b']),
     gated: true,
     cli: ({ a, b }) => ['touch-pair', ...touchPairArgs(a, b)],
@@ -254,7 +254,7 @@ export const TOOLS = [
   },
   {
     name: 'press',
-    description: 'Press a key or chord, e.g. Enter or ctrl+l.',
+    description: 'Key or chord, e.g. ctrl+l.',
     inputSchema: schema({ ...pin, keys: { type: 'string' } }, ['keys']),
     gated: true,
     cli: (args) => {
@@ -264,7 +264,7 @@ export const TOOLS = [
   },
   {
     name: 'windows',
-    description: 'Visible windows with pid, title and rectangle.',
+    description: 'Visible PIDs, titles and bounds.',
     inputSchema: schema({}),
     cli: () => ['windows', '--json'],
   },
@@ -281,7 +281,7 @@ export const TOOLS = [
   },
   {
     name: 'wait',
-    description: 'Delay or poll a named control with text and state. No input.',
+    description: 'Delay or poll text and state. No input.',
     inputSchema: schema({ seconds: { type: 'number', minimum: 0, maximum: MAX_WAIT_SECONDS }, ...target, ...role,
       text: { type: 'string' }, state: { type: 'string', enum: ['exists', 'enabled'] } }, ['seconds']),
     local: async (args, signal) => {
@@ -297,7 +297,7 @@ export const TOOLS = [
   },
   {
     name: 'indicator',
-    description: 'Auto-starts on input. Start with agent for visible turns. Stop before leaving.',
+    description: 'Auto-start on input. Set agent for turns. Stop before leaving.',
     inputSchema: schema(
       {
         action: { type: 'string', enum: ['start', 'stop'] },
@@ -422,6 +422,15 @@ async function browserTool(input, signal) {
   if (process.env.OPENCODE_CU_FIXTURE_PID) throw new ToolError('a browser is outside the desktop test fixture');
   const start = isBrowserStart(input.action);
   if (start) {
+    if (input.wait_ms !== undefined) {
+      const { wait_ms, ...open } = input;
+      const monitor = new BrowserPool(OWNER);
+      try { await monitor.plan({ jobs: 1, wait_ms }, signal); }
+      finally { monitor.budget.close(); }
+      signal.throwIfAborted();
+      refuseAfterHumanStop();
+      input = open;
+    }
     if (indicatorIsUp() || browser) throw new ToolError('stop the previous session before starting a browser');
     browser = isTabStart(input.action) ? new TabSession(input.action, input.url, OWNER) : new BrowserSession(input.action, OWNER);
   } else if (!browser || input.target !== browser.target) {
@@ -456,7 +465,7 @@ async function callTool(name, args, signal, lease) {
   if (native && name === 'background' && ['sessions', 'capacity'].includes(input.action) && input.parallel) {
     const { parallel, ...local } = input;
     backgroundCli(local);
-    const value = input.action === 'capacity' ? await native.capacity(input.jobs) : native.status();
+    const value = input.action === 'capacity' ? await native.capacity(input.jobs, local, signal) : native.status();
     return { content: [{ type: 'text', text: JSON.stringify(value) }] };
   }
   if (native && lease?.kind() === 'window') {
@@ -468,8 +477,11 @@ async function callTool(name, args, signal, lease) {
   }
   if (name === 'background' && ['sessions', 'capacity'].includes(input.action)) {
     backgroundCli(input);
-    if (pool && input.action === 'capacity')
-      return { content: [{ type: 'text', text: JSON.stringify(pool.capacity(Boolean(activeRequest), input.jobs)) }] };
+    if (pool && input.action === 'capacity') {
+      const result = await pool.plan(input, signal, () => Boolean(activeRequest || native?.slots.size));
+      return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+    }
+    if (input.wait_ms !== undefined) throw new ToolError('capacity waits need --team or the OpenCode plugin');
     return { content: [{ type: 'text', text: pool ? pool.status() : 'Use opencode/mcp.js --team or the native OpenCode plugin for parallel browsers' }] };
   }
   if (pool && isolatedCall(name, input)) {
@@ -655,7 +667,7 @@ export async function handle(message) {
         let result;
         let claimed = false;
         try {
-          if (pool && name === 'background' && ['capacity', 'chrome', 'edge'].includes(args?.action)) {
+          if (pool && name === 'background' && ['chrome', 'edge'].includes(args?.action) && args.wait_ms === undefined) {
             await pool.budget.firstSample;
             request.controller.signal.throwIfAborted();
           }

@@ -74,20 +74,19 @@ function next(body, task) {
   assert.deepEqual(names, ['computer_background', 'computer_indicator', 'computer_status', 'computer_windows']);
   const last = JSON.stringify(body.messages.findLast(m => m.role === 'tool')?.content ?? '');
   const bg = args => ['computer_background', args];
-  const open = () => bg({ action: 'chrome', url: url + '/' + marker });
+  const open = () => bg({ action: 'chrome', url: url + '/' + marker, compact: true, wait_ms: 10000 });
   if (!task.action) return ['computer_status', {}];
   if (task.action === 'computer_status') {
     assert.match(last, /BackgroundOnly/);
     assert.match(last, /chrome/);
-    if (task.mode !== 'deny') return bg({ action: 'capacity', jobs: 1 });
+    if (task.mode !== 'deny') return bg({ action: 'capacity', jobs: 1, wait_ms: 10000 });
     return open();
   }
   if (task.action === 'capacity') {
     const text = last.replaceAll('\\"', '"');
-    if (/"additional"\s*:\s*[1-9]/.test(text)) return open();
-    assert.match(text, /"additional"\s*:\s*0/);
-    assert(++task.probes <= 20, 'No browser capacity in the Desktop fixture');
-    return bg({ action: 'capacity', jobs: 1 });
+    assert.match(text, /"additional"\s*:\s*[1-9]/);
+    assert.match(text, /waited_ms/);
+    return open();
   }
   if (task.action === 'chrome') {
     const text = last.replaceAll('\\"', '"');
@@ -96,10 +95,11 @@ function next(body, task) {
     task.button = /\[([\w-]+)\] Button "Save"/.exec(text)?.[1];
     assert(task.target && task.field && task.button && text.includes('Waiting ' + marker), last.slice(0, 450));
     if (task.mode === 'idle') return;
+    if (paired) return bg({ action: 'fill', target: task.target, fields: [{ ref: task.field, value: marker }] });
     return bg({ action: 'set', target: task.target, ref: task.field, value: marker });
   }
-  if (task.action === 'set') {
-    assert.match(last, /VERIFIED set/);
+  if (task.action === 'set' || task.action === 'fill') {
+    assert.match(last, paired ? /verified.*completed.*1.*changed.*1/ : /VERIFIED set/);
     return bg({ action: 'invoke', target: task.target, ref: task.button });
   }
   if (task.action === 'invoke') {
@@ -128,7 +128,6 @@ const provider = createServer(async (req, res) => {
     const body = JSON.parse(raw);
     const user = JSON.stringify(body.messages?.find(message => message.role === 'user') ?? {});
     const task = [...tasks.values()].find(item => user.includes(item.marker));
-    if (task?.action === 'capacity') await delay(500);
     const pair = next(body, task);
     const call = pair && { id: 'call_' + randomUUID(), type: 'function', function: { name: pair[0], arguments: JSON.stringify(pair[1]) } };
     if (call) {
@@ -184,7 +183,7 @@ async function begin(mode) {
     agent: 'build', model: { providerID: 'fixture', id: 'local' } });
   const path = 'session/' + session.id;
   const marker = 'Note-' + randomUUID().slice(0, 8);
-  const task = { marker, mode, path, sessionID: session.id, calls: [], decisions: 0, probes: 0, visits: 0, submissions: 0 };
+  const task = { marker, mode, path, sessionID: session.id, calls: [], decisions: 0, visits: 0, submissions: 0 };
   tasks.set(marker, task);
   await api(path + '/prompt', { text: 'Synthetic fixture ' + marker, delivery: 'queue' });
   return task;
@@ -227,12 +226,12 @@ async function run(mode) {
 
 async function runPair() {
   const a = await begin('first');
-  await advance(a, 'set');
+  await advance(a, 'fill');
   const owner = indicatorOwner();
   const lease = task => new ControlLease(owner, ControlLease.sessionKey(owner, task.sessionID));
   const active = task => indicatorIsUp() && indicatorOwner() === owner && lease(task).kind() === 'web' && lease(task).active();
   const b = await begin('second');
-  await advance(b, 'set');
+  await advance(b, 'fill');
   assert.notEqual(a.target, b.target);
   assert.notEqual(a.field, b.field);
   assert(active(a) && active(b));

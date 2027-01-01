@@ -37,9 +37,9 @@ export function restrictTools(tools,{windowless,targeted}) {
     const actions=windowless?allowed.get(tool.name):tool.name==='input'&&!targeted?['status']:undefined;
     if(!actions)return [tool];
     const {name,inputSchema}=tool;
-    const {session,action,jobs}=inputSchema.properties;
+    const {session,action,jobs,wait_ms,min_slots,resource}=inputSchema.properties;
     const properties={action:{...action,enum:actions},session};
-    if(actions.includes('capacity'))properties.jobs=jobs;
+    if(actions.includes('capacity'))Object.assign(properties,{jobs,wait_ms,min_slots,resource});
     return [{name,description:'Available actions: '+actions.join(', '),inputSchema:{...inputSchema,properties}}];
   });
 }

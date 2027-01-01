@@ -273,7 +273,7 @@ test('OpenCode guidance fits a bounded context and names only exposed tools', ()
   const background = readFileSync(new URL('../opencode/BACKGROUND.md', import.meta.url), 'utf8');
   for (const guidance of [instructions, background]) {
     assert.ok(Buffer.byteLength(guidance) <= 2600, 'automatic guidance must remain compact');
-    for (const hint of ['query', 'offset', 'resource', 'additional', 'computer_indicator', 'Physical ESC'])
+    for (const hint of ['query', 'offset', 'resource', 'additional', 'computer_indicator', 'Physical ESC', 'compact', 'fill', 'min_slots'])
       assert(guidance.includes(hint), 'missing ' + hint);
   }
   assert.ok(Buffer.byteLength(skill) <= 8500, 'on-demand guidance must remain focused');

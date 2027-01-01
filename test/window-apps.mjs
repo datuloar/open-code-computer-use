@@ -81,8 +81,8 @@ export async function exerciseManagers({ apps, pair, human, before, pass, report
       const { bg, target } = client;
       const edit = async (steps, expected) => {
         if (batched) {
-          const response = JSON.parse((await bg('batch', { steps })).text);
-          assert.equal(response.completed, steps.length);
+          const response = JSON.parse((await bg('batch', { steps, compact: true })).text);
+          assert.deepEqual(response, { completed: steps.length, verified: steps.length });
         } else {
           for (const { action, ...args } of steps) {
             check();

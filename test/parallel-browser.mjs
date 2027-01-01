@@ -75,7 +75,10 @@ const readings = createInterface({ input: observer.stdout })[Symbol.asyncIterato
 try {
   assert.equal((await readings.next()).value, 'READY');
   const plan = async jobs => JSON.parse(await call('observer', 'capacity', { jobs }));
-  const pairReady = () => until(async () => (await plan(2)).recommended === 2);
+  const pairReady = async (count = 2) => {
+    const result = await call('observer', 'capacity', { jobs: count, min_slots: count, wait_ms: 10000 });
+    assert.equal(JSON.parse(result).recommended, count);
+  };
   await pairReady();
   assert.equal((await plan(1)).recommended, 1);
   assert.equal((await plan(0)).recommended, 0);
@@ -85,7 +88,8 @@ try {
   pass('reject unbound and forged starts');
   await pairReady();
   const begin = Date.now();
-  const [a, b] = await Promise.all([call('one', 'edge', { url: url + '/alpha' }), call('two', 'chrome', { url: url + '/beta' })]);
+  const [a, b] = await Promise.all([call('one', 'edge', { url: url + '/alpha', wait_ms: 10000 }),
+    call('two', 'chrome', { url: url + '/beta', wait_ms: 10000 })]);
   assert.match(a, /TREE alpha/);
   assert.match(b, /TREE beta/);
   assert.match(a, /Agent A \| edge/);
@@ -134,7 +138,8 @@ try {
   await verify();
   assert.equal(await status(), 'B chrome ready inspect');
   pass('independent edits and owner-scoped stop');
-  const cancelled = call('three', 'chrome', { url: url + '/later' }, /cancel|stopped|ended/);
+  await pairReady(1);
+  const cancelled = call('three', 'chrome', { url: url + '/later', wait_ms: 10000 }, /cancel|stopped|ended/);
   const requestId = client.count;
   await until(async () => (await status()).includes('A chrome starting'));
   await verify();
@@ -144,7 +149,7 @@ try {
   await verify();
   pass('cancel A during countdown while B continues');
   const later = Date.now();
-  const c = controls(await call('three', 'chrome', { url: url + '/later' }));
+  const c = controls(await call('three', 'chrome', { url: url + '/later', wait_ms: 10000 }));
   assert(Date.now() - later >= 3000 && visits === 1 && c.target !== two.target);
   await call('three', 'tree', { target: one.target }, /does not belong/);
   pass('replacement gets a fresh countdown and cannot reuse an old target');
@@ -162,7 +167,7 @@ try {
   assert.equal(await status(), 'No isolated agents active');
   pass('last idle event removes both profiles, bindings and indicator');
   await pairReady();
-  await Promise.all(['one', 'two'].map(id => call(id, 'edge', { url: url + '/later' })));
+  await Promise.all(['one', 'two'].map(id => call(id, 'edge', { url: url + '/later', wait_ms: 10000 })));
   assert(!requestIndicatorStop('opencode:foreign') && indicatorOwner() === owner);
   assert(requestIndicatorStop(owner));
   await until(() => !indicatorIsUp() && !indicatorMode() && !remaining().length);

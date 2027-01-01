@@ -105,7 +105,7 @@ const http = createServer((req, res) => {
   waiting.set(req.url, res);
   if (waiting.size === 2) for (const [path, reply] of waiting) {
     reply.writeHead(200, { 'Content-Type': 'text/html' });
-    reply.end('<title>Page ' + path + '</title><input aria-label="Note" value="Draft"><button onclick="this.textContent=\'Done\'">Save</button>');
+    reply.end('<title>Page ' + path + '</title><input aria-label="Note" value="Draft"><input aria-label="Tag"><button onclick="this.textContent=\'Done\'">Save</button>');
   }
 });
 await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
@@ -113,8 +113,8 @@ const url = 'http://127.0.0.1:' + http.address().port;
 try {
   const a = connect(), b = separate ? connect() : a;
   await Promise.all(clients.map(c => c.init()));
-  const capacity = async () => JSON.parse(await a.call('capacity', { jobs: 5 }));
-  await until(async () => (await capacity()).recommended === 2);
+  const capacity = async (args = {}) => JSON.parse(await a.call('capacity', { jobs: 5, ...args }));
+  assert.equal((await capacity({ min_slots: 2, wait_ms: 10000 })).recommended, 2);
   const first = JSON.parse(await a.call('open')), second = JSON.parse(await b.call('open'));
   assert.notEqual(first.session, second.session);
   if (separate) await b.call('stop', first, /Unknown/);
@@ -122,16 +122,30 @@ try {
   await a.call('bind', { pid: 1 }, /action|argument/);
   pass('discover limited tools, recommend two workers and refuse an unscoped stop');
   const start = Date.now();
-  const opening = a.call('edge', { ...first, url: url + '/a', resource: 'form-a' });
+  const opening = a.call('edge', { ...first, url: url + '/a', resource: 'form-a', wait_ms: 10000 });
   await until(async () => /starting|countdown/.test(await b.call('sessions')));
   await b.call('chrome', { ...second, url: url + '/forbidden', resource: 'form-a' }, /resource/i);
   const other = JSON.parse(await b.call('open'));
-  const pages = await Promise.all([opening, b.call('chrome', { ...other, url: url + '/b', resource: 'form-b' })]);
+  const pages = await Promise.all([opening, b.call('chrome', { ...other, url: url + '/b', resource: 'form-b', wait_ms: 10000 })]);
   report.elapsedMs = Date.now() - start;
   assert(report.elapsedMs >= 3000 && !unexpected);
   assert.equal(leftovers().filter(file => file.includes('-web-')).length, 2);
   if (!mac) assert(indicatorMode().startsWith('background team:'));
   assert.equal((await capacity()).additional, 0);
+  await a.call('capacity', { jobs: 1, wait_ms: 180 }, /timed out.*limit/i);
+  const stopped = a.call('capacity', { jobs: 1, wait_ms: 5000 }, /abort|cancel/i);
+  a.cancel(a.id);
+  await stopped;
+  if (separate) {
+    const queued = JSON.parse(await a.call('open'));
+    const start = a.call('edge', { ...queued, url: url + '/forbidden', wait_ms: 5000 }, /abort|cancel/i);
+    const id = a.id;
+    await sleep(120);
+    a.cancel(id);
+    await start;
+    await a.call('tree', { ...queued, target: 'edge:' + '0'.repeat(32) }, /Unknown|expired/);
+    pass('cancel a waiting start without launching a third browser');
+  }
   const progress = await b.call('sessions');
   assert(![url, first.session, other.session, 'form-a', 'form-b'].some(value => progress.includes(value)));
   assert(progress.includes('A') && progress.includes('B'));
@@ -140,10 +154,18 @@ try {
     const raw = mac ? JSON.parse(page) : null;
     const tree = mac ? raw.text : page;
     return { ...token, target: mac ? raw.target : /^TARGET (\S+)/.exec(tree)[1],
-      ref: /\[([^\]]+)\] Edit /.exec(tree)?.[1] };
+      ref: /\[([^\]]+)\] Edit /.exec(tree)?.[1], tag: /\[([^\]]+)\] Edit "Tag"/.exec(tree)?.[1] };
   };
-  const one = fields(pages[0], first), two = fields(pages[1], other);
+  const { tag: tagA, ...one } = fields(pages[0], first), { tag: tagB, ...two } = fields(pages[1], other);
   assert(one.ref && two.ref && one.target !== two.target);
+  const fill = async (client, { session, target, ref }, tag, value) => {
+    const reply = await client.call('fill', { session, target, fields: [{ ref, value: 'Draft' }, { ref: tag, value }] });
+    const receipt = mac ? JSON.parse(JSON.parse(reply).text) : JSON.parse(reply);
+    assert.deepEqual(receipt, { status: 'verified', completed: 2, changed: 1 });
+    assert((await client.call('inspect', { session, target, ref: tag })).includes(value));
+  };
+  await Promise.all([fill(a, one, tagA, 'Left'), fill(b, two, tagB, 'Right')]);
+  pass('cancel a read-only wait without retiring either worker and verify both private fills');
   await a.call('append', { ...one, target: two.target, value: 'wrong' }, /belong|unknown/i);
   await Promise.all([a.call('append', { ...one, value: ' Alice' }), b.call('append', { ...two, value: ' Bob' })]);
   assert.match(await a.call('inspect', one), /Draft Alice/);
@@ -154,14 +176,19 @@ try {
   const requestId = a.id;
   await until(() => slow);
   await verify();
+  const room = capacity({ jobs: 1, resource: 'form-a', wait_ms: 10000 });
   a.cancel(requestId);
   await stalled;
   await a.call('tree', { ...first, target: one.target }, /expired|Unknown/);
   await verify();
+  assert.equal((await room).recommended, 1);
+  await b.call('capacity', { jobs: 1, resource: 'form-b', wait_ms: 170 }, /timed out/i);
   pass('cancel blocked navigation and retire only its token');
+  assert.equal((await capacity({ jobs: 1, resource: 'form-a', wait_ms: 10000 })).additional, 1);
   const next = JSON.parse(await a.call('open'));
-  const cancelled = a.call('edge', { ...next, url: url + '/forbidden', resource: 'form-a' }, /abort|cancel|stopped|closed|disconnect|browser/i);
-  await until(async () => /starting|countdown/.test(await b.call('sessions')));
+  const cancelled = a.call('edge', { ...next, url: url + '/forbidden', resource: 'form-a', wait_ms: 10000 }, /abort|cancel|stopped|closed|disconnect|browser/i);
+  await Promise.race([until(async () => /starting|countdown/.test(await b.call('sessions'))),
+    cancelled.then(reason => { throw Error('Open ended before countdown: ' + reason); })]);
   await a.call('stop', next);
   await cancelled;
   assert.equal(unexpected, 0);

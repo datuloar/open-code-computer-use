@@ -76,6 +76,38 @@ test('uncertain delivery requires an explicit observation before more input', as
   assert.throws(() => review.check('key'), /prior action/);
 });
 
+test('compact batches keep verification gaps visible and reject omitted observations', async () => {
+  const { editor, send } = harness();
+  const run = async steps => JSON.parse(await executeWindowPlan(windowPlan({ action: 'batch', target, steps, compact: true }),
+    editor, send, () => {}, true, true));
+  assert.deepEqual(await run([{ action: 'set', ref, value: 'sample' }, { action: 'inspect', ref, expect: 'sample' }]),
+    { completed: 2, verified: 2 });
+  assert.deepEqual(await run([{ action: 'invoke', ref }]), { completed: 1, verified: 0, unverified: 'DELIVERED invoke' });
+  await assert.rejects(run([{ action: 'inspect', ref }]), /requires expect/);
+});
+
+test('the repeat guard follows observed window changes and never counts strokes or text', () => {
+  const review = new WindowReview();
+  const invoke = ref => review.guard({ action: 'invoke', ref });
+  for (const id of [ref, other, ref, other]) {
+    review.record({ action: 'tree' }, 'same');
+    invoke(id);
+  }
+  assert.throws(() => invoke(ref), /progress/);
+  review.record({ action: 'tree' }, 'updated');
+  invoke(ref);
+  invoke(ref);
+  assert.throws(() => invoke(ref), /progress/);
+  for (const action of ['stroke', 'drag', 'key', 'set', 'append']) {
+    for (let i = 0; i < 6; i++) review.guard({ action, ref });
+  }
+  const click = frame => review.guard({ action: 'click', frame, x: 1, y: 1 });
+  click(frame);
+  click(frame);
+  assert.throws(() => click(frame), /progress/);
+  click('b'.repeat(24));
+});
+
 test('a stale selection or unavailable value never becomes a write', async () => {
   const a = harness();
   await a.run([key('Ctrl+A')]);

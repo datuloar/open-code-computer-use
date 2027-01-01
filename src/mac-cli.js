@@ -31,8 +31,8 @@ function options([action,...args],tool){
     let key=args[i].slice(2).replaceAll('-','_');
     if(tool!=='background' && ['to_x','to_y'].includes(key))key=key==='to_x'?'toX':'toY';
     expect(!Object.hasOwn(out,key));
-    const numeric=['pid','depth','offset','wait_ms','jobs','x','y','to_x','to_y','toX','toY'].includes(key) || (key==='window'&&tool==='vision');
-    out[key]=numeric?number(args[i+1]):args[i+1];
+    const numeric=['pid','depth','offset','wait_ms','jobs','min_slots','x','y','to_x','to_y','toX','toY'].includes(key) || (key==='window'&&tool==='vision');
+    out[key]=numeric?number(args[i+1]):['fields','compact'].includes(key)?JSON.parse(args[i+1]):args[i+1];
   }
   return out;
 }

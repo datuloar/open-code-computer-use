@@ -3,9 +3,9 @@
 Use computer_background. Keep the user's focus, keyboard, mouse and clipboard untouched.
 Never bypass a refusal with another controller, shell or foreground input.
 
-- Fresh browser. Open edge or chrome with url. Filter with query on open, navigate
-  or tree. Page with next offset. For one exact enabled label use tree with query
-  and wait_ms (1-10000), no offset or depth. Inspect before toggling again.
+- Fresh browser. Open edge or chrome with url. Filter tree with compact, query and
+  next offset. Use fill with fields [{ref,value}] for 1-8 verified edits. On tree or
+  fill, query + wait_ms (1-10000) checks one exact enabled label. Recheck toggles.
   Stop closes the temporary profile. No logins.
 - Signed-in page. The user must share it and switch tabs. Use edge_tab or chrome_tab with
   only the shared HTTPS origin as url. Use refs only. No capture, keys, credentials or
@@ -20,9 +20,9 @@ Never bypass a refusal with another controller, shell or foreground input.
   Copy/paste use private field text. Never replay an interrupted batch.
   Stop if active or minimized. Shared tabs and ordinary binds stay exclusive.
 
-Call capacity with jobs set to the number of independent web jobs left.
-Start up to recommended sessions within additional. Wait at zero.
-Reuse sessions for related pages. Check sessions for progress. For edits pass
+Call capacity with jobs left. Use wait_ms with min_slots or on open to wait for room.
+Start up to recommended within additional. Check sessions for progress.
+If blocked for repetition, inspect before changing approach. For edits pass
 the same lowercase resource key per destination on open. Serialize conflicts. Never change
 keys to evade a lock. Keep your own target and full refs. Send one call at a time per session.
 

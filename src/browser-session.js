@@ -1,9 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { indicatorMode, ps, requireIndicator, requestIndicatorStop } from './backend.js';
-import { browserUrl } from './background.js';
+import { browserUrl, checkFields } from './background.js';
+import { boundedRead } from './control-wait.js';
 import { browserPath, ChromiumPipe } from './chromium-pipe.js';
-import { ToolError } from './tool-error.js';
+import { BrowserReviewError, ToolError } from './tool-error.js';
 import { webControls } from './extension/web-controls.js';
 import { previewEnabled, showPreview } from './browser-preview.js';
 
@@ -101,29 +102,61 @@ export class BrowserSession {
   }
 
   async run(input, signal) {
-    if (input.wait_ms === undefined) return this.perform(input, signal);
+    if (this.review && !['tree', 'inspect', 'capture'].includes(input.action))
+      throw new BrowserReviewError('Prior fill may be partial. Inspect the page before continuing. Do not replay.');
+    if (input.action === 'fill') return this.fill(input, signal);
+    const result = await this.request(input, signal);
+    this.review = false;
+    return result;
+  }
+
+  async fill({ fields, query, wait_ms }, signal) {
+    checkFields(fields);
+    if (query !== undefined || wait_ms !== undefined) {
+      if (typeof query !== 'string' || !query.trim() || query.length > 100 || query.includes('\0') ||
+          !Number.isInteger(wait_ms) || wait_ms < 1 || wait_ms > 10000)
+        throw new ToolError('fill confirmation needs query and wait_ms from 1 to 10000');
+    }
+    this.check(signal);
+    const page = await this.frame();
+    const run = task => this.request(task, signal, page);
+    await run({ action: 'checkFields', fields });
+    let completed = 0, changed = 0;
+    try {
+      this.review = true;
+      for (const { ref, value } of fields) {
+        const result = await run({ action: 'set', ref, value, skipSame: true });
+        const text = result.content[0].text;
+        if (text.startsWith('VERIFIED set ')) changed++;
+        else if (text !== 'UNCHANGED') throw new ToolError('field not verified');
+        completed++;
+      }
+      if (query !== undefined) await run({ action: 'tree', query, wait_ms });
+      await run({ action: 'checkFields', fields, verify: true });
+      const current = await this.frame();
+      this.check(signal);
+      if (current.loaderId !== page.loaderId || current.url !== page.url) throw new ToolError('page changed');
+      this.review = false;
+      return { content: [{ type: 'text', text: JSON.stringify({ status: 'verified', completed, changed,
+        confirmed: query === undefined ? undefined : true }) }] };
+    } catch (error) {
+      const step = completed < fields.length ? 'step ' + (completed + 1) : 'confirmation';
+      throw new BrowserReviewError('Fill stopped at ' + step + ' (' + completed + '/' + fields.length + ' completed). ' +
+        'Inspect before continuing. Do not replay. ' + error.message);
+    }
+  }
+
+  async request(input, signal, page) {
+    if (input.wait_ms === undefined) return this.perform(input, signal, undefined, page);
     if (input.action !== 'tree' || typeof input.query !== 'string' || !input.query.trim() || input.query.length > 100 ||
         input.offset !== undefined || input.depth !== undefined || input.frame !== undefined ||
         !Number.isInteger(input.wait_ms) || input.wait_ms < 1 || input.wait_ms > 10000)
       throw new ToolError('a browser wait needs tree, query and wait_ms from 1 to 10000');
-    signal?.throwIfAborted();
-    const deadline = performance.now() + input.wait_ms;
-    const controller = new AbortController();
-    const cancel = () => controller.abort(signal.reason);
-    signal?.addEventListener('abort', cancel, { once: true });
-    const timeout = setTimeout(() => controller.abort(new ToolError('timed out waiting for one enabled label; read the tree again')), input.wait_ms);
-    const aborted = new Promise((_, reject) => {
-      controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true });
-    });
-    try {
-      return await Promise.race([this.perform(input, controller.signal, deadline), aborted]);
-    } finally {
-      clearTimeout(timeout);
-      signal?.removeEventListener('abort', cancel);
-    }
+    return boundedRead(input.wait_ms, signal, () => 'timed out waiting for one enabled label; read the tree again',
+      (watch, deadline) => this.perform(input, watch, deadline, page));
   }
 
-  async perform(input, signal, deadline) {
+  async perform(input, signal, deadline, page) {
     let task = input;
     const waiting = deadline !== undefined;
     const remaining = () => {
@@ -135,11 +168,13 @@ export class BrowserSession {
     };
     if (input.action === this.name || input.action === 'navigate') {
       await this.navigate(input, signal);
-      task = { action: 'tree', query: input.query };
+      task = { action: 'tree', query: input.query, compact: input.compact };
     }
     if (task.action === 'tree' && this.gate) task = { ...task, pageSize: 32 };
     const frame = await this.frame(remaining());
     if (!/^https?:/.test(frame.url)) throw new ToolError('the browser left the web page');
+    if (page && (page.loaderId !== frame.loaderId || page.url !== frame.url))
+      throw new ToolError('page changed during fill');
     let preview;
     const show = this.gate && previewEnabled(task.action);
     if (task.action === 'capture' || task.frame) {
@@ -168,6 +203,7 @@ export class BrowserSession {
       this.check(signal);
       if (exceptionDetails || !result?.value) throw new ToolError('page unavailable; verify before retrying');
       view = result.value;
+      if (view.error && (view.noProgress || task.action === 'checkFields')) throw new BrowserReviewError(view.error);
       if (view.error) throw new ToolError(view.error);
       if (!waiting) break;
       const current = await this.frame(remaining());
@@ -179,9 +215,9 @@ export class BrowserSession {
       }
       await delay(Math.min(ms, 125), undefined, { signal });
     }
-    const prefix = task.action === 'tree' ? 'TARGET ' + this.target + '\n' : '';
+    const prefix = task.action === 'tree' && !(input.action === 'tree' && input.compact) ? 'TARGET ' + this.target + '\n' : '';
     const content = [{ type: 'text', text: prefix + view.text }];
-    if (preview) {
+    if (preview && view.text !== 'UNCHANGED') {
       const shown = await (this.gate.preview ?? showPreview)(this.target, task, view.box, preview, signal).catch(() => false);
       this.check(signal);
       if (shown) return { content, _meta: { localPreview: true } };

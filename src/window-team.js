@@ -5,6 +5,7 @@ import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { BackendHost } from './host.js';
 import { brokerIsUp, humanStopSeconds, serveCommand, temp } from './backend.js';
 import { backgroundImage } from './background.js';
+import { capacityFor } from './browser-capacity.js';
 import { areaPlan, areaReceipt, executeWindowPlan, windowOperands, windowPlan, WindowEditor, WindowReview } from './window-actions.js';
 import { parseAnnounceSeconds } from './settings.js';
 
@@ -122,13 +123,17 @@ class WindowSession {
             check();
           }
         }
-        if (writes) submitted = true;
+        if (writes) {
+          this.review.guard(input);
+          submitted = true;
+        }
         const send = () => this.host.call(['background', ...operands, guard, ...scope]);
         const output = writes ? await this.review.submit(send) : await send();
         check();
+        if (!writes) this.review.record(input, output);
         return output;
       };
-      const result = await executeWindowPlan(steps, this.editor, dispatch, check, action === 'batch');
+      const result = await executeWindowPlan(steps, this.editor, dispatch, check, action === 'batch', args.compact);
       check();
       if (action === 'bind') {
         this.target = /^TARGET (-?\d+:\d+:\d+)\n/.exec(result)?.[1];
@@ -177,9 +182,13 @@ export function windowDriver() {
   return {
     native: true, limit: maxWorkers, slots, open,
     windows: () => observer.call(['windows-json']),
-    async capacity(jobs = maxWorkers) {
-      const available = blocked() ? 0 : Math.min(maxWorkers - slots.size, Number(await observer.call(['window-capacity'])));
-      return { available, recommended: Math.min(available, capacityLimit(), jobs) };
+    async capacity(jobs = maxWorkers, input = {}, signal) {
+      return capacityFor(slots, input, signal, async () => {
+        const free = blocked() ? 0 : Number(await observer.call(['window-capacity']));
+        if (input.wait_ms && blocked()) throw Error('Window control stopped; check physical ESC or broker state');
+        const available = Math.min(maxWorkers - slots.size, free);
+        return { available, recommended: Math.min(available, capacityLimit(), jobs) };
+      });
     },
     status: () => ({ agents: [...slots.values()].map(s => ({ agent: s.agent ?? null, label: s.label, color: s.color, busy: !!s.busy,
       area: s.area && { kind: s.area.kind, x: s.area.x, y: s.area.y, width: s.area.width, height: s.area.height } })) }),
