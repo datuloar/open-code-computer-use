@@ -162,6 +162,7 @@ export function browserTask({action,url,ref,value,query,offset,wait_ms,frame,x,y
     task[key] = arg;
   }
   backgroundCli(opening ? {...task,action:'chrome'} : {...task,target});
+  if (opening) delete task.wait_ms;
   return task;
 }
 
@@ -173,15 +174,22 @@ export class MacBrowser {
     return this.labels.get(ref) || 'Control';
   }
 
-  async start(signal, engine = 'auto') {
+  async start(signal, engine = 'auto', waitMs) {
     if (!['auto','chrome','edge','chromium'].includes(engine)) throw Error('Invalid browser engine');
     if (this.session) throw Error('Browser already open');
     const capacity = new BrowserCapacity();
     try {
       await capacity.firstSample;
-      const budget = macBudget(capacity);
+      const read = () => {
+        this.check();
+        return macBudget(capacity);
+      };
+      let budget = read();
+      if (!budget.additional && waitMs) {
+        await capacityFor(this, {jobs:1,wait_ms:waitMs}, signal, read);
+        budget = read();
+      }
       if (!budget.additional) throw Error('Browser capacity unavailable: ' + budget.reason);
-      this.check();
       const used = new Set([...slots.values()].map(s => s.slot));
       this.slot = [0,1,2,3,4,5].find(i => !used.has(i));
       slots.set(this, this);
@@ -218,7 +226,7 @@ export class MacBrowser {
       }
       if (action !== 'open' && !this.started) throw Error('Open a browser first');
       const task = browserTask({action,url,ref,value,query,offset,wait_ms,frame,x,y,toX,toY,fields,compact}, this.session?.target);
-      if (action === 'open') await this.start(signal, engine);
+      if (action === 'open') await this.start(signal, engine, wait_ms);
       const result = await this.session.run(task,signal);
       this.check();
       const output=result.content[0].text;

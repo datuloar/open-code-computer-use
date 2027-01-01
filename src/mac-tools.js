@@ -110,9 +110,11 @@ export function features(approve,check,slot=()=>undefined){
         if(browser)throw Error('Close current browser first');
         const {MacBrowser}=await import('./mac-browser.js');
         if(a.wait_ms!==undefined){
+          const started=performance.now();
           await browserCapacity({jobs:1,wait_ms:a.wait_ms,resource:a.resource},signal);
           signal.throwIfAborted();
-          delete args.wait_ms;
+          args.wait_ms=Math.floor(a.wait_ms-(performance.now()-started));
+          if(args.wait_ms<1)delete args.wait_ms;
         }
         if(browsers.size>=browserLimit())throw Error('Browser capacity reached');
         if(a.resource!==undefined){

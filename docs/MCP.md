@@ -474,10 +474,11 @@ also checks that resource. Concurrent waiters share the estimate. Only opening
 a browser reserves a slot and resource. Use the same key on open.
 
 If load changes quickly, add `"wait_ms":5000` to `edge`, `chrome` or macOS
-`browser open`. This gives the server up to five seconds to find room before
-the countdown. It checks capacity again at launch. A timeout reports the last
-constraint. Cancellation leaves no pending launch or input. Without `wait_ms`
-a busy team refuses the start immediately.
+`browser open`. The server waits up to five seconds for room before the countdown.
+On macOS it checks again at launch and can use the unused part of those five
+seconds if the machine became busy during the countdown. A timeout reports the
+last constraint. Cancellation leaves no pending launch or input. Without
+`wait_ms` a busy team refuses the start immediately.
 
 ## Fill an isolated browser form
 

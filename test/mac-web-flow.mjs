@@ -39,7 +39,7 @@ async function ref(role,label){
   return (await tree(pattern)).match(pattern)[1];
 }
 try{
-  await run('open',{url});
+  await run('open',{url,wait_ms:10000});
   assert.match(await run('set',{ref:await ref('Edit','Поиск'),value:'Книга'}),/VERIFIED/);
   await run('click',{ref:await ref('Button','Найти')});
   await run('click',{ref:await ref('Hyperlink','Книга')});
@@ -55,7 +55,7 @@ try{
   const profile=first.session.pipe.profile;
   await first.close();
   assert(!existsSync(profile));
-  const fresh=await second.run({action:'open',url});
+  const fresh=await second.run({action:'open',url,wait_ms:10000});
   assert.match(fresh.text,/TREE Каталог/);
   console.log('PASS article text and links, Cyrillic search, dynamic link, saved state, new profile isolation');
 }finally{

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { backgroundCli } from '../src/background.js';
-import { capacityFor } from '../src/browser-capacity.js';
+import { BrowserCapacity, capacityFor } from '../src/browser-capacity.js';
 import { BrowserPool } from '../src/browser-pool.js';
 import { BrowserSession } from '../src/browser-session.js';
-import { browserTask } from '../src/mac-browser.js';
+import { browserTask, MacBrowser, MacPipe } from '../src/mac-browser.js';
 import { browserAlias } from '../src/mac-compat.js';
-import { validate } from '../src/mac-tools.js';
+import { features, validate } from '../src/mac-tools.js';
 import { session } from '../src/macos.js';
 import { BrowserReviewError } from '../src/tool-error.js';
 import { publishedTools, validateArguments } from '../src/mcp.js';
@@ -76,6 +76,7 @@ test('capacity wait parameters are scoped, bounded and consistent on macOS', () 
   assert.throws(() => backgroundCli({ action: 'capacity', min_slots: 1 }));
   const start = { action: 'edge', url: 'https://example.org/', wait_ms: 750 };
   assert.equal(browserAlias(start).args.wait_ms, 750);
+  assert.deepEqual(browserTask(browserAlias(start).args), { action: 'navigate', url: start.url });
   validate('browser', browserAlias(start).args);
   for (const wait_ms of [0, -1, 1.1, 10001]) {
     assert.throws(() => backgroundCli({ ...start, wait_ms }));
@@ -83,6 +84,27 @@ test('capacity wait parameters are scoped, bounded and consistent on macOS', () 
   }
   for (const action of ['edge_tab', 'chrome_tab', 'navigate'])
     assert.throws(() => backgroundCli({ ...start, action, ...(action === 'navigate' && { target }) }));
+});
+
+test('a Mac launch uses the remaining wait after a CPU spike without retrying a browser', async t => {
+  const task = { action: 'open', url: 'https://example.org/' };
+  let busy = Infinity;
+  const controller = new AbortController();
+  t.mock.method(BrowserCapacity.prototype, 'measure', () => busy-- > 0
+    ? { limit: 1, additional: 0, reason: 'cpu' } : { limit: 1, additional: 1, reason: 'available' });
+  const launch = t.mock.method(MacPipe.prototype, 'start', async () => { throw Error('reached launch'); });
+  await assert.rejects(new MacBrowser().run(task), /unavailable: cpu/);
+  await assert.rejects(new MacBrowser().run({ ...task, wait_ms: 40 }), /timed out.*cpu/);
+  const pending = new MacBrowser().run({ ...task, signal: controller.signal, wait_ms: 2000 });
+  setTimeout(() => controller.abort(Error('cancelled launch')), 250);
+  await assert.rejects(pending, /cancelled launch/);
+  assert.equal(launch.mock.callCount(), 0);
+  const worker = features(async () => { busy = 2; });
+  t.after(() => worker.close());
+  busy = 0;
+  await assert.rejects(worker.run('browser', { ...task, wait_ms: 3000 }, new AbortController().signal), /reached launch/);
+  assert.equal(launch.mock.callCount(), 1);
+  assert.equal((await worker.run('browser', { action: 'sessions' })).active, 0);
 });
 
 test('opening waits only before reservation and stops on cancellation, timeout or lease loss', async t => {
