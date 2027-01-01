@@ -3,6 +3,7 @@ import {once} from 'node:events';
 import {setTimeout as wait} from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import {MacBrowser} from '../src/mac-browser.js';
+import {waitForMacBrowser} from './mac-browser-ready.mjs';
 import {existsSync} from 'node:fs';
 process.env.OPENCODE_CU_PREVIEW='off';
 const server=createServer((req,res)=>{
@@ -39,6 +40,7 @@ async function ref(role,label){
   return (await tree(pattern)).match(pattern)[1];
 }
 try{
+  await waitForMacBrowser();
   await run('open',{url,wait_ms:10000});
   assert.match(await run('set',{ref:await ref('Edit','Поиск'),value:'Книга'}),/VERIFIED/);
   await run('click',{ref:await ref('Button','Найти')});
@@ -55,6 +57,7 @@ try{
   const profile=first.session.pipe.profile;
   await first.close();
   assert(!existsSync(profile));
+  await waitForMacBrowser();
   const fresh=await second.run({action:'open',url,wait_ms:10000});
   assert.match(fresh.text,/TREE Каталог/);
   console.log('PASS article text and links, Cyrillic search, dynamic link, saved state, new profile isolation');

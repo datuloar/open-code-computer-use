@@ -14,6 +14,8 @@ temporary home. Run `node test/mac-browser.mjs` with Chrome, Edge or Chromium in
 `/Applications`. It uses a disposable headless profile and a local page to check
 capacity, field verification, repeated clicks, stale refs and cancellation.
 Run `node test/mac-web-flow.mjs` to check search, navigation and profile isolation.
+Before each fresh profile, the two browser tests allow up to two minutes for
+three consecutive capacity checks to find room. They never replay a failed launch.
 CI runs the two browser checks on Intel with more memory and builds the Swift
 helpers and macOS package on Apple Silicon.
 The [team test](MAC_TEAM.md) uses synthetic sessions. Interactive

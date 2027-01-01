@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { macCapacity, MacBrowser } from '../src/mac-browser.js';
 import { BrowserReviewError } from '../src/tool-error.js';
+import { waitForMacBrowser } from './mac-browser-ready.mjs';
 
 process.env.OPENCODE_CU_PREVIEW = 'off';
 const local = createServer((req,res) => {
@@ -19,6 +20,7 @@ const url = 'http://127.0.0.1:' + local.address().port;
 const browser = new MacBrowser();
 const run = (action,args={}) => browser.run({action,...args});
 try {
+  await waitForMacBrowser();
   const capacity = await macCapacity(1, { jobs: 1, wait_ms: 10000 });
   assert.equal(capacity.recommended, 1);
   console.time('First disposable Mac browser');
