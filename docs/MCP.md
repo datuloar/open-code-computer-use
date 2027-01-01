@@ -458,12 +458,13 @@ after expiry. Physical Esc applies to the group. Never resume on the user's beha
 
 ## Waiting for a browser control
 
-For an isolated browser, pass the current target to `background` with
+On Windows, pass the current isolated browser target to `background` with
 `{"action":"tree","target":"TARGET","query":"Save draft","wait_ms":3000}`.
 Replace `TARGET` with the value from the open result. In a team include the
 worker’s session token. The wait accepts 1–10,000 ms and requires one enabled
 control with the full label. Omit `offset` and `depth`. A timeout or duplicate
 label returns an error. Recheck the page before sending input.
+On macOS, use [`browser`](MAC_BROWSER.md) in the same session and omit `target`.
 [Browser label matching](BACKGROUND.md#find-a-control-with-less-context)
 
 ## Sessions and stopping
